@@ -19,6 +19,33 @@
     "cover": null,
     "hidden": false,
     "category": "中国考试",
-    "tags": ["大学英语"]
+    "tags": [
+      "大学英语"
+    ]
+  },
+  {
+    "id": 2,
+    "enName": "gaokao",
+    "name": "高考",
+    "description": "人教版高中英语（必修+选择性必修，7 册）",
+    "categoryId": 1,
+    "url": "Gaokao_T.json",
+    "length": 2713,
+    "language": "en",
+    "translateLanguage": "zh_CN",
+    "version": 1,
+    "type": "word",
+    "isDefault": false,
+    "recommended": true,
+    "userId": "00000000-0000-0000-0000-000000000001",
+    "createdAt": "2026-11-22 00:00:00.000000",
+    "updatedAt": "2026-11-22 00:00:00.000000",
+    "cover": null,
+    "hidden": false,
+    "category": "中国考试",
+    "tags": [
+      "高中",
+      "高考"
+    ]
   }
 ]
