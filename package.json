@@ -9,6 +9,7 @@
     "desktop:build:installer": "tauri build",
     "desktop:dev": "tauri dev",
     "desktop:generate": "nuxt generate",
+    "desktop:prepare": "nuxt generate && node scripts/prune-dist-dicts.mjs",
     "desktop:icon": "tauri icon public/favicon.png -o src-tauri/icons",
     "generate": "nuxt generate",
     "preview": "nuxt preview",

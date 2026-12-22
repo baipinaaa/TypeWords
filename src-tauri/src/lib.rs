@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
+use tauri::http::{Request as HttpRequest, Response as HttpResponse, StatusCode};
 use tauri::ipc::Response;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -511,10 +512,127 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// 独立数据包（<exe 目录>/resources/dicts 或 <exe 目录>/dicts）的根目录。
+/// 词典与文章不再打进程序主体，而是由用户把 `dicts` 数据包解压到程序目录。
+fn dicts_root(app: &AppHandle) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(dir) = app.path().resource_dir() {
+        candidates.push(dir.join("resources").join("dicts"));
+        candidates.push(dir.join("dicts"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            candidates.push(parent.join("resources").join("dicts"));
+            candidates.push(parent.join("dicts"));
+        }
+    }
+    #[cfg(debug_assertions)]
+    candidates.push(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("public")
+            .join("dicts"),
+    );
+    candidates.into_iter().find(|dir| dir.is_dir())
+}
+
+/// 轻量 percent-decode（官方词典/文章文件名均为 ASCII）。
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok();
+            if let Some(v) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn dict_http_response(status: StatusCode, content_type: &str, body: Vec<u8>) -> HttpResponse<Vec<u8>> {
+    HttpResponse::builder()
+        .status(status)
+        .header("Content-Type", content_type)
+        .header("Access-Control-Allow-Origin", "*")
+        .header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+        .header("Access-Control-Allow-Headers", "*")
+        .header("Cache-Control", "public, max-age=86400")
+        .body(body)
+        .unwrap_or_else(|_| HttpResponse::new(Vec::new()))
+}
+
+/// 自定义协议 `dict://`（Windows 上即 `http://dict.localhost/`）：只读提供独立数据包里的
+/// `/dicts/en/word/*.json` 与 `/dicts/en/article/*.json`，不暴露目录以外的文件。
+fn handle_dict_protocol(app: &AppHandle, request: &HttpRequest<Vec<u8>>) -> HttpResponse<Vec<u8>> {
+    let method = request.method().as_str();
+    if method == "OPTIONS" {
+        return dict_http_response(StatusCode::NO_CONTENT, "text/plain", Vec::new());
+    }
+    if method != "GET" && method != "HEAD" {
+        return dict_http_response(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "text/plain; charset=utf-8",
+            b"method not allowed".to_vec(),
+        );
+    }
+    let decoded = percent_decode(request.uri().path());
+    let rel = match decoded.strip_prefix("/dicts/") {
+        Some(rest) if !rest.is_empty() => rest.to_string(),
+        _ => {
+            return dict_http_response(
+                StatusCode::NOT_FOUND,
+                "text/plain; charset=utf-8",
+                b"not found".to_vec(),
+            )
+        }
+    };
+    let safe = rel.bytes().all(|b| {
+        b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/')
+    }) && !rel
+        .split('/')
+        .any(|seg| seg.is_empty() || seg == "." || seg == "..");
+    if !safe {
+        return dict_http_response(
+            StatusCode::BAD_REQUEST,
+            "text/plain; charset=utf-8",
+            b"bad path".to_vec(),
+        );
+    }
+    let Some(root) = dicts_root(app) else {
+        return dict_http_response(
+            StatusCode::NOT_FOUND,
+            "text/plain; charset=utf-8",
+            format!("未找到词典数据目录 resources/dicts（请把 dicts 数据包解压到程序所在目录: {rel}").into_bytes(),
+        );
+    };
+    let full = root.join(&rel);
+    match std::fs::read(&full) {
+        Ok(bytes) => {
+            let body = if method == "HEAD" { Vec::new() } else { bytes };
+            dict_http_response(StatusCode::OK, "application/json; charset=utf-8", body)
+        }
+        Err(_) => dict_http_response(
+            StatusCode::NOT_FOUND,
+            "text/plain; charset=utf-8",
+            format!("未找到词典数据文件: {rel}").into_bytes(),
+        ),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![espeak_speak, piper_speak])
+        .register_uri_scheme_protocol("dict", |ctx, request| {
+            handle_dict_protocol(ctx.app_handle(), &request)
+        })
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {

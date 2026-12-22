@@ -84,14 +84,14 @@ export default defineNuxtPlugin(() => {
 function isLocalRequest(rawUrl: string): boolean {
   if (!rawUrl) return true
   const href = rawUrl.trim()
-  if (/^(data|blob|about|ipc|tauri):/i.test(href)) return true
+  if (/^(data|blob|about|ipc|tauri|dict):/i.test(href)) return true
   // 相对路径 / 站内绝对路径
   if (!/^[a-z][a-z0-9+.-]*:/i.test(href)) return true
   try {
     const url = new URL(href, location.href)
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return true
-    // Tauri 的 IPC 端点（Windows 上可能走 fetch/XHR 到 ipc.localhost），必须放行
-    if (url.hostname === 'ipc.localhost' || url.hostname === 'tauri.localhost') return true
+    // Tauri 的 IPC 端点（Windows 上可能走 fetch/XHR 到 ipc.localhost）与词典自定义协议（dict.localhost），必须放行
+    if (url.hostname === 'ipc.localhost' || url.hostname === 'tauri.localhost' || url.hostname === 'dict.localhost') return true
     return url.origin === location.origin
   } catch {
     return true

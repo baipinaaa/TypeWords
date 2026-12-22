@@ -31,7 +31,7 @@ import { Toast } from '@/base'
 import { get } from 'idb-keyval'
 import { nanoid } from 'nanoid'
 import { saveHashSnapshot } from '../composables/useDataSyncPersistence'
-import { withAppBaseURL } from './base-url'
+import { withAppBaseURL, withDictBaseURL } from './base-url'
 
 dayjs.extend(duration)
 
@@ -378,11 +378,21 @@ export async function sleep(time: number) {
 
 export async function _getDictDataByUrl(val: DictResource, type: DictType = DictType.word): Promise<Dict> {
   // await sleep(2000);
-  let dictResourceUrl = ENV.RESOURCE_URL + `/dicts/${val.language}/word/${val.url}`
+  let dictResourceUrl = `/dicts/${val.language}/word/${val.url}`
   if (type === DictType.article) {
-    dictResourceUrl = ENV.RESOURCE_URL + `/dicts/${val.language}/article/${val.url}`
+    dictResourceUrl = `/dicts/${val.language}/article/${val.url}`
   }
-  let s = await fetch(resourceWrap(dictResourceUrl, val.version)).then(r => r.json())
+  let s: any
+  try {
+    // 桌面端词典/文章来自独立数据包，走 Tauri 自定义协议 dict://（Windows: http://dict.localhost）
+    const res = await fetch(withDictBaseURL(dictResourceUrl))
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    s = await res.json()
+  } catch (e) {
+    console.error('[dict] 加载词典数据失败：', dictResourceUrl, e)
+    Toast.error('词典数据加载失败，请确认已把 dicts 数据包解压到程序目录（与 TypeWords.exe 同级）')
+    return getDefaultDict()
+  }
   if (s) {
     //单词词典有两种类型，用article来判断
     if (type === DictType.article) {

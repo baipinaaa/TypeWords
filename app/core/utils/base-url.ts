@@ -1,3 +1,5 @@
+import { isDesktop } from './desktop'
+
 const ABSOLUTE_URL_RE = /^[a-z][a-z\d+.-]*:/i
 
 function getRootedBaseURL(baseURL?: string) {
@@ -106,6 +108,25 @@ export function withAppBaseURL(path: string = '', baseURL: string = getAppBaseUR
   }
 
   return `${basePath}${path}`
+}
+
+/**
+ * 桌面端离线数据（词典/文章）由 Tauri 自定义协议 `dict` 提供：
+ * Windows 上映射为 `http://dict.localhost`，其余平台为 `dict://localhost`。
+ * Web 端返回空串，仍走同源相对路径。
+ */
+export function getDictOrigin() {
+  if (typeof window === 'undefined') return ''
+  if (!isDesktop()) return ''
+  return /Windows/i.test(navigator.userAgent) ? 'http://dict.localhost' : 'dict://localhost'
+}
+
+export function withDictBaseURL(path: string) {
+  const origin = getDictOrigin()
+  if (!origin || !path || ABSOLUTE_URL_RE.test(path) || path.startsWith('//') || !path.startsWith('/')) {
+    return path
+  }
+  return `${origin}${path}`
 }
 
 export function toSiteURL(path: string, origin: string, baseURL: string = getAppBaseURL()) {

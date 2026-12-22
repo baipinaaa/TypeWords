@@ -20,6 +20,8 @@ TypeWords/
 │   ├── core/hooks/desktop-data.ts     # 备份文件校验 + 本地落库（无 Supabase）
 │   ├── components/desktop/DesktopDataImportWizard.vue  # 首启数据导入向导
 │   └── plugins/05.desktop.client.ts   # 桌面端插件：统计 stub、离线守卫、手动导入入口
+├── scripts/prune-dist-dicts.mjs  # 桌面构建时从 dist/ 移除 dicts（避免 418MB 词典打进 exe）
+├── public/dicts/              # 官方词典数据（194 本单词词典 + 4 本文章书，约 418MB，通过独立数据包发布）
 ├── src-tauri/                # Tauri 工程（Rust）
 │   ├── Cargo.toml
 │   ├── build.rs
@@ -28,7 +30,7 @@ TypeWords/
 │   ├── icons/                # 空目录，图标在 CI 里用 pnpm tauri icon 生成
 │   ├── resources/espeak-ng/  # espeak-ng 运行时（CI 下载解包，不入库）
 │   ├── resources/piper/      # piper 运行时 + en_GB-cori-high 模型（CI 下载，不入库）
-│   └── src/{main.rs,lib.rs}  # 托盘图标 + 全局快捷键 + espeak_speak / piper_speak 命令
+│   └── src/{main.rs,lib.rs}  # 托盘 + 全局快捷键 + espeak_speak / piper_speak 命令 + dict 自定义协议（读 resources/dicts）
 └── .github/workflows/
     ├── release.yml           # 打 tag 出 Windows 安装包
     └── ci.yml                # 前端静态产物 + Rust 编译检查
@@ -50,10 +52,12 @@ TypeWords/
 
    - `pnpm install --no-frozen-lockfile`
    - 用 tag 号覆盖 `src-tauri/tauri.conf.json` 的 `version`
-   - `pnpm desktop:icon`（从 `public/favicon.png` 生成 `src-tauri/icons/*`；该文件是 800x800 PNG）
-   - `pnpm desktop:build` → `tauri build`
-   - 收集 `*-setup.exe` 与裸 `typewords.exe`（重命名为 `TypeWords-portable.exe`）
-   - **直接发布到 GitHub Release**（`softprops/action-gh-release`），不再上传 Actions artifact
+   - 准备 espeak-ng / piper 运行时与 `en_GB-cori-high` 语音模型
+   - `pnpm desktop:icon`（从 `public/favicon.png` 生成 `src-tauri/icons/*`）
+   - `pnpm desktop:build` → `tauri build --no-bundle`（其 beforeBuildCommand 为 `pnpm desktop:prepare`：`nuxt generate` 后删掉 `dist/dicts`）
+   - 收集 `out/TypeWords/`（`TypeWords.exe` + `resources/{piper,espeak-ng}` + `README.desktop.md`）
+   - 打两个 7z（LZMA2 极限压缩）：程序主体 `TypeWords-<tag>-windows-x64-portable.7z` 与数据包 `TypeWords-<tag>-windows-x64-dicts.7z`
+   - **直接发布到 GitHub Release**（`softprops/action-gh-release`），不上传 Actions artifact
 
 4. 也可以在 Actions 页面手动 `Run workflow`（`workflow_dispatch`），填一个 tag 名（如 `v1.0.0-rc1`，
    不存在时会基于当前提交创建），同样直接发布为 Release 附件。
@@ -80,13 +84,13 @@ pnpm desktop:build   # 本地出安装包（需要 NSIS，Tauri 会自动下载�
 
 | 文件 | 说明 |
 | --- | --- |
-| `TypeWords_<version>_x64-setup.exe` | NSIS 安装包，按当前用户安装（`installMode: currentUser`），无需管理员权限 |
-| `TypeWords-portable.exe` | 裸可执行文件，与 `app-data/` 同目录即可绿色运行 |
+| `TypeWords-<tag>-windows-x64-portable.7z` | 程序主体：`TypeWords.exe` + `resources/piper`（~274MB，含 en_GB-cori-high 模型）+ `resources/espeak-ng`（~24MB）+ `README.desktop.md`，约 300MB+ 原始大小 |
+| `TypeWords-<tag>-windows-x64-dicts.7z` | 词典/文章数据包：194 本单词词典 + 4 本文章书（解压后约 418MB），解压后得到 `resources/dicts/{en/word,en/article}/*.json` |
 
-体积基线：裸 exe ≈ 8–12 MB（Rust + 前端静态资源 14 MB 已内嵌），加上内置发音资源后
-（`espeak-ng` ≈ 12 MB + `piper` + `en_GB-cori-high` ≈ 115 MB）整体约 140 MB；NSIS 安装包
-压缩后约 130–150 MB。首次安装需要 WebView2
-（`webviewInstallMode: downloadBootstrapper`，Win10 1803+ 通常已预装，缺失时安装器会自动下载）。
+使用方式：两个包都解压到同一个**纯英文路径**（如 `D:\TypeWords`），数据包的 `resources/` 会与程序主体的 `resources/` 合并。
+程序通过 Tauri 自定义协议 `dict://`（Windows 上即 `http://dict.localhost`）只读加载 `resources/dicts` 下的 JSON，
+缺数据包时词典加载会提示「词典数据加载失败」而不是静默空白；列表文件（`/list/*.json`）与 CET4 都在数据包内，
+程序主体的 exe 里只内嵌前端 SPA（`dist/`，已裁剪掉 `dicts/`）。
 
 ## 4. 数据目录（便携）
 
@@ -119,11 +123,11 @@ zip 里若带 `mp3/` 目录（自定义文章音频），会一并导入。
 
 | 项目 | 网页版 | 桌面版 |
 | --- | --- | --- |
-| 云同步（Supabase） | 设置页 Tab「数据同步」 | **入口隐藏**（代码保留，未配置时本就是 no-op） |
+| 云同步（Supabase） | 设置页 Tab「数据同步」 | **入口与相关代码已删除** |
 | 统计（umami） | 注入 `t.js` 上报 | **不注入**，`window.umami` 是 no-op stub |
 | Service Worker | 注册 `/service-worker.js` | 不注册（自定义协议下也不支持） |
 | 外链 / `window.open` | 新标签页 | **一律不打开**，只弹「桌面版为离线版本」提示 |
-| 外链入口（侧边栏「反馈」「文档」、右键菜单「语法分析」「有道翻译」、社交渠道图标、浏览器插件排查、Supabase 文档链接） | 显示 | **入口本身不渲染**（`v-if="!desktop"` / 条件展开），页面里看不到这些链接 |
+| 外链入口（侧边栏「反馈」「文档」、右键菜单「语法分析」「有道翻译」、社交渠道图标、浏览器插件排查、Supabase 文档链接） | 显示 | **代码层面已删除**，无渲染入口 |
 | 第三方词典 iframe（有道/金山） | 内嵌 iframe 查词 | **不渲染**，未收录时提示离线不可查 |
 | 远程字体（fonts.gstatic.com） | 加载 Garamond | 改为 `local()` 回退系统衬线字体，零请求 |
 | 单词发音 | 有道 `dictvoice` 在线音频（美音/英音可选） | **内置 piper（en_GB-cori-high）神经语音离线合成**，失败回退 espeak-ng，零联网 |
@@ -194,11 +198,13 @@ app/core/hooks/sound.ts  useTTsPlayAudio()
 - [ ] 跟写/默写/听写/自测四种模式各跑一组，跟写每 7 词插入的默写组正常，结算后 `fsrsData` 落库
 - [ ] 中文输入法在练习输入框里不卡死（重点回归项）
 - [ ] 单词发音是英式神经语音（piper cori-high），例句朗读同样有声，断网仍可用；调节语速滑块后语速跟着变
+- [ ] 只解压程序主体（不装 dicts 数据包）时：首页词典加载给出可读提示
+- [ ] 两个包解压到同一目录后，`resources/dicts/en/word/CET4_T.json` 与 `GaoKao_3500.json` 存在，194 本词典都能打开
 - [ ] `app-data/caches/piper-wav/` 与 `app-data/caches/espeak-wav/` 下生成了 wav 缓存文件
 - [ ] `goYoudao` 等外链点击后只弹「离线」提示，不打开浏览器、不留空白窗口
 - [ ] 页面里看不到外链入口：侧边栏无「反馈」「文档」，文档页只说离线、练习右键菜单无「语法分析/有道翻译」、帮助页无问卷/群二维码、设置页无 Supabase
 - [ ] 托盘「显示主窗口 / 退出」正常，`Ctrl+Alt+W` 能切出窗口
-- [ ] 把 `TypeWords-portable.exe` + `app-data/` 拷到另一台机器，数据随行
+- [ ] 把 `TypeWords.exe` + `resources/` + `app-data/` 拷到另一台机器，数据随行
 
 ## 8. 已知问题
 

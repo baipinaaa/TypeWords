@@ -493,3 +493,16 @@ step 15（dist 产物）、27（appDirectoriesOverride）、29（Shepherd 桌面
 | public 数据 | `public/list/*.json`、`public/dicts/**`、`public/imgs`、`public/sound` 无外链；`public/libs/{t.js,51.js,lafivedone.js,s.js}` 为网页版统计脚本，dist 原样拷贝但桌面端永不加载（保留以兼容网页版构建） | `public/` |
 
 备注：安装器 `webviewInstallMode: downloadBootstrapper` 仅在目标机缺 WebView2 时由安装器联网下载微软运行时，不属于应用运行期请求。
+
+### 偏差 11：词典/文章数据从程序主体拆分为独立数据包（用户要求）
+
+用户反馈：「安装包太大了，你把词典、文章和程序主体分开」。
+
+| 项 | 改动 | 落点 |
+| --- | --- | --- |
+| 桌面构建裁剪 | `pnpm desktop:build` 的 beforeBuildCommand 改为 `pnpm desktop:prepare`（`nuxt generate && node scripts/prune-dist-dicts.mjs`），把 `dist/dicts`（~418MB）从内嵌 SPA 中删除 | `src-tauri/tauri.conf.json`、`package.json`、`scripts/prune-dist-dicts.mjs` |
+| 数据包读取协议 | Rust 注册只读自定义协议 `dict`（Windows: `http://dict.localhost/dicts/...`），仅提供 `<exe>/resources/dicts` 或 `<exe>/dicts` 下的 JSON，路径白名单校验，带 CORS 头 | `src-tauri/src/lib.rs`（`dicts_root` / `percent_decode` / `handle_dict_protocol`） |
+| CSP/离线守卫 | `connect-src` 加 `http://dict.localhost dict:`（csp 与 devCsp）；`isLocalRequest` 放行 `dict:` 与 `dict.localhost` | `src-tauri/tauri.conf.json`、`app/plugins/05.desktop.client.ts` |
+| 前端加载 | `withDictBaseURL()`：桌面端为 `/dicts/...` 拼 `http://dict.localhost`（非 Windows `dict://localhost`），web 端原样；`_getDictDataByUrl` 失败时 `Toast.error` 提示缺数据包 | `app/core/utils/base-url.ts`、`app/core/utils/index.ts` |
+| CI 发布 | 新增「Pack dicts data archive」步骤产出 `TypeWords-<tag>-windows-x64-dicts.7z`（内含 `resources/dicts/...`），程序主体包只含 exe + piper/espeak-ng；Release 说明与 Build summary 同步更新 | `.github/workflows/release.yml` |
+| 文档 | 产物说明/使用方式/验收项更新为两个 7z 包 | `README.desktop.md` |
