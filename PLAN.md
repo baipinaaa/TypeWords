@@ -461,3 +461,17 @@ step 15（dist 产物）、27（appDirectoriesOverride）、29（Shepherd 桌面
 - `ESPEAK_DATA_PATH` / `--path` 的语义是「包含 `espeak-ng-data` 的父目录」：piper 传 `...\tts\piper`，espeak-ng.exe 传 `...\tts\espeak-ng`。
 - 故障现场证据：手动执行 piper 时 `Error processing file 'F:\????\TypeWords\resources\piper\espeak-ng-data\phontab': Illegal byte sequence`；把 resources 拷到 `F:\tts-test` 后同一命令成功（`Real-time factor: 0.60`），据此定位为路径编码问题而非模型/资源缺失。
 - PLAN 步骤 29（「验证 Shepherd 在桌面端可用」）已被本条取代：桌面端不再加载 Shepherd。
+
+### 偏差 9：桌面版点击 Logo 不再跳官网（定位「词典多了很多本 / 又没有了」）
+
+用户后续反馈：「我发现词典里多了很多本，是不是你添加的」「全都有了」「我刚刚打开发现又没有了」。
+
+| 项目 | 原实现 | 现在 | 落点 |
+| --- | --- | --- | --- |
+| Logo 点击（非 dev） | `location.href = atob('aHR0cHM6Ly90eXBld29yZHMuY2M=')` → 直接跳 `https://typewords.cc`（绕过 `window.open` 与 `a[href]` 点击拦截） | 桌面端 `router.push('/')` 站内回首页；仅网页版保留跳官网 | `app/components/Logo.vue` |
+
+排查证据：
+
+- `F:/ceshi/TypeWords/app-data/EBWebView/Default/History`（WebView2 SQLite）`visits`：15:10:24 `http://tauri.localhost/practice-words/1` → 15:10:31 `https://typewords.cc/`（`transition=0x30000000` LINK，`from_visit` 指向 tauri 页面），随后 15:10:33–15:37:12 连续访问官网 `/dict-list`、`/dict?from=list`、`/practice-words/132` 等；15:39:27 重新打开 `tauri.localhost/`。
+- 同一 WebView2 用户的 origin `https://typewords.cc` 在 app-data 下建了 IndexedDB（`https_typewords.cc_0.indexeddb.leveldb`），内含网页版 bookList 的「高考 3500 词」（id 132，GaoKao_3500.json，3875 词）；桌面 origin `http_tauri.localhost_0` 的 bookList 仍是 本地 4 项（收藏/错词/已掌握/CET-4）。
+- 本地 `public/list/word.json` 只有 2 本（CET-4、高考），所以「多了很多本」= 误入的官网网页版列表，「又没有了」= 重开 app 回到本地列表。数据没有丢。
