@@ -110,6 +110,7 @@ watch(
           </div>
           <div class="mt-1 mb-3 flex items-center gap-3 flex-wrap text-sm">
             <span class="color-gray">暂未收录</span>
+          </div>
           <div class="mb-1 text-sm color-gray">
             桌面版为离线版本，内置词表未收录该词，且不支持联网查询。
           </div>
