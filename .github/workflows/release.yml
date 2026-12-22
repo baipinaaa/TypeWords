@@ -79,112 +79,104 @@ jobs:
           node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.version=process.argv[1];fs.writeFileSync(p, JSON.stringify(j,null,2)+'\n')" $version
           Write-Host "tauri.conf.json version => $version (tag: $tag)"
 
-      - name: Fetch espeak-ng runtime (offline TTS)
-        # 桌面版发音完全离线：内置 espeak-ng（含 espeak-ng-data 与依赖 dll），固定 en-gb 音色。
-        # 不提交二进制到仓库，构建时从官方 release 取 msi 再解包。
+      - name: Fetch Kokoro-82M runtime and English model (offline neural TTS)
+        # 桌面版离线发音：内置 sherpa-onnx 运行时 + Kokoro-82M 模型（kokoro-multi-lang-v1_0）。
+        # 运行时不提交二进制，构建时从官方 release 下载；模型只保留英式英语子集
+        # （model.onnx / voices.bin / tokens.txt / lexicon-gb-en.txt / espeak-ng-data），
+        # 不带中文词典与词法文件，也不保留其他发音引擎。
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $version = '1.52.0'
-          $msi = Join-Path $env:RUNNER_TEMP 'espeak-ng.msi'
-          $url = "https://github.com/espeak-ng/espeak-ng/releases/download/$version/espeak-ng.msi"
-          Write-Host "downloading $url"
-          Invoke-WebRequest -Uri $url -OutFile $msi -UseBasicParsing
-          $extract = Join-Path $env:RUNNER_TEMP 'espeak-msi'
-          if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
-          New-Item -ItemType Directory -Force -Path $extract | Out-Null
-          $msiArgs = @('/a', "`"$msi`"", '/qn', "TARGETDIR=`"$extract`"")
-          $proc = Start-Process msiexec.exe -ArgumentList $msiArgs -Wait -PassThru
-          if ($proc.ExitCode -ne 0) { throw "msiexec 解包失败，退出码 $($proc.ExitCode)" }
-          $exe = Get-ChildItem -Path $extract -Recurse -Filter 'espeak-ng.exe' | Select-Object -First 1
-          if (-not $exe) {
-            $exe = Get-ChildItem -Path $extract -Recurse -Filter '*.exe' | Where-Object { $_.Name -like '*espeak*' } | Select-Object -First 1
-          }
-          if (-not $exe) { throw 'msi 中未找到 espeak-ng.exe' }
-          $src = $exe.Directory.FullName
-          Write-Host "espeak-ng dir: $src"
-          Get-ChildItem $src | ForEach-Object { Write-Host "  $($_.Name)" }
-          $dest = Join-Path $PWD 'src-tauri/resources/espeak-ng'
-          if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
-          New-Item -ItemType Directory -Force -Path $dest | Out-Null
-          Copy-Item -Path (Join-Path $src '*') -Destination $dest -Recurse -Force
-          if (-not (Test-Path (Join-Path $dest 'espeak-ng-data'))) {
-            $dataDir = Get-ChildItem -Path $extract -Recurse -Directory -Filter 'espeak-ng-data' | Select-Object -First 1
-            if ($dataDir) { Copy-Item -Path $dataDir.FullName -Destination $dest -Recurse -Force }
-            else { throw '未找到 espeak-ng-data 目录' }
-          }
-          $total = (Get-ChildItem $dest -Recurse -File | Measure-Object -Sum Length).Sum
-          Write-Host ("resources/espeak-ng 共 {0:N2} MB" -f ($total / 1MB))
 
-      - name: Fetch piper runtime and en_GB-cori-high voice (offline neural TTS)
-        # 桌面版高质量发音：内置 piper（VITS）+ en_GB-cori-high 模型。
-        # 运行时来自 rhasspy/piper 官方 release，模型来自 HuggingFace（失败时回退 hf-mirror 镜像）。
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $dest = Join-Path $PWD 'src-tauri/resources/piper'
-          if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
-          New-Item -ItemType Directory -Force -Path $dest | Out-Null
-
-          # 1) 运行时：piper.exe + onnxruntime.dll + espeak-ng-data
-          $zip = Join-Path $env:RUNNER_TEMP 'piper_windows_amd64.zip'
-          $rtUrl = 'https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip'
-          Write-Host "downloading $rtUrl"
-          Invoke-WebRequest -Uri $rtUrl -OutFile $zip -UseBasicParsing
-          $rtDir = Join-Path $env:RUNNER_TEMP 'piper-runtime'
-          if (Test-Path $rtDir) { Remove-Item -Recurse -Force $rtDir }
-          Expand-Archive -Path $zip -DestinationPath $rtDir -Force
-          $exe = Get-ChildItem -Path $rtDir -Recurse -Filter 'piper.exe' | Select-Object -First 1
-          if (-not $exe) { throw 'piper 运行时压缩包中未找到 piper.exe' }
-          Write-Host "piper runtime dir: $($exe.Directory.FullName)"
-          Copy-Item -Path (Join-Path $exe.Directory.FullName '*') -Destination $dest -Recurse -Force
-
-          # 2) 语音模型（cori-high，英式英语）
-          $voices = Join-Path $dest 'voices'
-          New-Item -ItemType Directory -Force -Path $voices | Out-Null
-          $tbz = Join-Path $env:RUNNER_TEMP 'vits-piper-en_GB-cori-high.tar.bz2'
-          $urls = @(
-            'https://huggingface.co/4-alokk/piper-voices/resolve/main/vits-piper-en_GB-cori-high.tar.bz2',
-            'https://hf-mirror.com/4-alokk/piper-voices/resolve/main/vits-piper-en_GB-cori-high.tar.bz2'
-          )
-          $downloaded = $false
-          foreach ($url in $urls) {
-            try {
-              Write-Host "downloading $url"
-              Invoke-WebRequest -Uri $url -OutFile $tbz -UseBasicParsing -TimeoutSec 900
-              if ((Get-Item $tbz).Length -gt 50MB) { $downloaded = $true; Write-Host "voice model ok: $url"; break }
-              Write-Host 'file too small, trying next mirror'
-            } catch {
-              Write-Host "download failed: $url -> $($_.Exception.Message)"
+          function Expand-TarBz2([string]$archive, [string]$destDir) {
+            if (Test-Path $destDir) { Remove-Item -Recurse -Force $destDir }
+            New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+            $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+            if (-not (Test-Path $sevenZip)) {
+              $found = Get-Command 7z.exe -ErrorAction SilentlyContinue
+              if ($found) { $sevenZip = $found.Source }
+            }
+            if (Test-Path $sevenZip) {
+              $tarTmp = Join-Path $env:RUNNER_TEMP ([System.IO.Path]::GetFileNameWithoutExtension($archive) + '-tar')
+              if (Test-Path $tarTmp) { Remove-Item -Recurse -Force $tarTmp }
+              New-Item -ItemType Directory -Force -Path $tarTmp | Out-Null
+              & $sevenZip x $archive "-o$tarTmp" -y | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw "7z 解压 bz2 失败: $archive" }
+              $tar = Get-ChildItem -Path $tarTmp -Filter '*.tar' | Select-Object -First 1
+              if (-not $tar) { throw "7z 解包后未得到 tar: $archive" }
+              & $sevenZip x $tar.FullName "-o$destDir" -y | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw "7z 解压 tar 失败: $($tar.FullName)" }
+            } else {
+              tar -xjf $archive -C $destDir
+              if ($LASTEXITCODE -ne 0) { throw "tar 解压失败: $archive" }
             }
           }
-          if (-not $downloaded) { throw 'piper 语音模型下载失败（huggingface 与 hf-mirror 都不可用）' }
 
-          # 3) 解包 tar.bz2（优先 7-Zip，Windows 自带 tar 对 bz2 支持不稳定）
-          $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
-          if (Test-Path $sevenZip) {
-            & $sevenZip x $tbz "-o$env:RUNNER_TEMP" -y | Out-Null
-            $tar = Get-ChildItem -Path $env:RUNNER_TEMP -Filter 'vits-piper-en_GB-cori-high.tar' | Select-Object -First 1
-            if (-not $tar) { throw '7z 解包 bz2 后未得到 tar 文件' }
-            & $sevenZip x $tar.FullName "-o$voices" -y | Out-Null
-          } else {
-            tar -xjf $tbz -C $voices
-          }
+          $dest = Join-Path $PWD 'src-tauri/resources/kokoro'
+          if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
 
-          # 4) 把 onnx 与 onnx.json 统一摊到 voices/ 根目录（Rust 侧按 *.onnx 查找）
-          $found = Get-ChildItem -Path $voices -Filter '*.onnx' -Recurse
-          foreach ($item in $found) {
-            if ($item.DirectoryName -ne $voices) { Copy-Item $item.FullName -Destination $voices -Force }
-            $cfg = "$($item.FullName).json"
-            if ((Test-Path $cfg) -and ((Split-Path $cfg) -ne $voices)) { Copy-Item $cfg -Destination $voices -Force }
+          # 1) sherpa-onnx 运行时（sherpa-onnx-offline-tts.exe + dll）
+          $rtName = 'sherpa-onnx-v2.0.4-win-x64-shared-MD-Release.tar.bz2'
+          $rtPkg = Join-Path $env:RUNNER_TEMP $rtName
+          $rtUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/$rtName"
+          Write-Host "downloading $rtUrl"
+          Invoke-WebRequest -Uri $rtUrl -OutFile $rtPkg -UseBasicParsing
+          $rtDir = Join-Path $env:RUNNER_TEMP 'sherpa-onnx-runtime'
+          Expand-TarBz2 $rtPkg $rtDir
+          $exe = Get-ChildItem -Path $rtDir -Recurse -Filter 'sherpa-onnx-offline-tts.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'sherpa-onnx 运行时压缩包中未找到 sherpa-onnx-offline-tts.exe' }
+          Write-Host "sherpa-onnx runtime dir: $($exe.Directory.FullName)"
+          Copy-Item -Path (Join-Path $exe.Directory.FullName '*') -Destination $dest -Recurse -Force
+
+          # 2) Kokoro-82M 模型（只取英式英语需要的文件）
+          $modelName = 'kokoro-multi-lang-v1_0.tar.bz2'
+          $modelPkg = Join-Path $env:RUNNER_TEMP $modelName
+          $modelUrls = @(
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$modelName",
+            "https://hf-mirror.com/csukuangfj/kokoro-multi-lang-v1_0/resolve/main/$modelName"
+          )
+          $downloaded = $false
+          foreach ($modelUrl in $modelUrls) {
+            try {
+              Write-Host "downloading $modelUrl"
+              Invoke-WebRequest -Uri $modelUrl -OutFile $modelPkg -UseBasicParsing -TimeoutSec 900
+              if ((Get-Item $modelPkg).Length -gt 100MB) { $downloaded = $true; Write-Host "model ok: $modelUrl"; break }
+              Write-Host 'file too small, trying next mirror'
+            } catch {
+              Write-Host "download failed: $modelUrl -> $($_.Exception.Message)"
+            }
           }
-          $model = Get-ChildItem -Path $voices -Filter '*.onnx' | Select-Object -First 1
-          if (-not $model) { throw '解包后未找到 onnx 模型' }
-          if (-not (Test-Path "$($model.FullName).json")) { throw "缺少模型配置 $($model.Name).json" }
-          Write-Host ("voice model: {0} ({1:N1} MB)" -f $model.Name, ($model.Length / 1MB))
+          if (-not $downloaded) { throw 'Kokoro 模型下载失败' }
+          $modelDir = Join-Path $env:RUNNER_TEMP 'kokoro-model'
+          Expand-TarBz2 $modelPkg $modelDir
+
+          $modelFile = Get-ChildItem -Path $modelDir -Recurse -Filter 'model.onnx' | Select-Object -First 1
+          if (-not $modelFile) { throw '解包后未找到 model.onnx' }
+          $src = $modelFile.Directory.FullName
+          foreach ($name in @('model.onnx', 'voices.bin', 'tokens.txt', 'lexicon-gb-en.txt')) {
+            if (-not (Test-Path (Join-Path $src $name))) { throw "模型目录缺少 $name" }
+            Copy-Item -Path (Join-Path $src $name) -Destination $dest -Force
+          }
+          if (-not (Test-Path (Join-Path $src 'espeak-ng-data'))) { throw '模型目录缺少 espeak-ng-data' }
+          Copy-Item -Path (Join-Path $src 'espeak-ng-data') -Destination $dest -Recurse -Force
+
+          # 3) 冒烟：用与 Rust 相同的参数合成一句英文，确认 exe/dll/模型可用
+          $smoke = Join-Path $env:RUNNER_TEMP 'kokoro-smoke.wav'
+          if (Test-Path $smoke) { Remove-Item $smoke -Force }
+          & (Join-Path $dest 'sherpa-onnx-offline-tts.exe') --debug=0 `
+            "--kokoro-model=$(Join-Path $dest 'model.onnx')" `
+            "--kokoro-voices=$(Join-Path $dest 'voices.bin')" `
+            "--kokoro-tokens=$(Join-Path $dest 'tokens.txt')" `
+            "--kokoro-data-dir=$(Join-Path $dest 'espeak-ng-data')" `
+            "--kokoro-lexicon=$(Join-Path $dest 'lexicon-gb-en.txt')" `
+            '--num-threads=2' '--sid=21' '--speed=1.000' "--output-filename=$smoke" 'How are you?'
+          if ($LASTEXITCODE -ne 0) { throw "Kokoro 冒烟合成失败，退出码 $LASTEXITCODE" }
+          if (-not (Test-Path $smoke) -or (Get-Item $smoke).Length -lt 1000) { throw 'Kokoro 冒烟合成未生成有效 wav' }
+          Write-Host ("Kokoro 冒烟合成通过，wav {0:N1} KB" -f ((Get-Item $smoke).Length / 1KB))
 
           $total = (Get-ChildItem $dest -Recurse -File | Measure-Object -Sum Length).Sum
-          Write-Host ("resources/piper 共 {0:N2} MB" -f ($total / 1MB))
+          Write-Host ("resources/kokoro 共 {0:N2} MB" -f ($total / 1MB))
 
       - name: Generate app icons
         # public/favicon.png 是 800x800 PNG（tauri icon 只识别 png/svg 扩展名），
@@ -197,7 +189,7 @@ jobs:
         run: pnpm desktop:build
 
       - name: Collect artifacts
-        # 便携版：exe + resources（piper / espeak-ng）+ 说明文档，布局与安装版一致，
+        # 便携版：exe + resources（kokoro 离线语音）+ 说明文档，布局与安装版一致，
         # Tauri 的 resource_dir() 在 Windows 上等于 exe 所在目录，因此开箱即用
         shell: pwsh
         run: |
@@ -210,16 +202,21 @@ jobs:
           if (-not (Test-Path $exe)) { throw "未找到构建产物 $exe" }
           Copy-Item $exe (Join-Path $pkg 'TypeWords.exe')
 
-          foreach ($name in @('piper', 'espeak-ng')) {
-            $src = "src-tauri/resources/$name"
-            if (-not (Test-Path $src)) { continue }
-            $dst = Join-Path $pkg "resources/$name"
-            New-Item -ItemType Directory -Force -Path $dst | Out-Null
-            Copy-Item -Path (Join-Path $src '*') -Destination $dst -Recurse -Force
-            $size = (Get-ChildItem $dst -Recurse -File | Measure-Object -Sum Length).Sum
-            Write-Host ("  resources/{0}: {1:N2} MB" -f $name, ($size / 1MB))
-          }
-          foreach ($required in @('resources/piper/piper.exe', 'resources/piper/voices', 'resources/espeak-ng/espeak-ng-data')) {
+          $src = 'src-tauri/resources/kokoro'
+          if (-not (Test-Path $src)) { throw '未找到 Kokoro 语音资源目录 src-tauri/resources/kokoro' }
+          $dst = Join-Path $pkg 'resources/kokoro'
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          Copy-Item -Path (Join-Path $src '*') -Destination $dst -Recurse -Force
+          $size = (Get-ChildItem $dst -Recurse -File | Measure-Object -Sum Length).Sum
+          Write-Host ("  resources/kokoro: {0:N2} MB" -f ($size / 1MB))
+          foreach ($required in @(
+            'resources/kokoro/sherpa-onnx-offline-tts.exe',
+            'resources/kokoro/model.onnx',
+            'resources/kokoro/voices.bin',
+            'resources/kokoro/tokens.txt',
+            'resources/kokoro/lexicon-gb-en.txt',
+            'resources/kokoro/espeak-ng-data'
+          )) {
             if (-not (Test-Path (Join-Path $pkg $required))) { throw "便携目录缺少 $required" }
           }
 
@@ -320,19 +317,19 @@ jobs:
             纯离线构建：启动后不发任何外部网络请求（严格 CSP + 运行时网络守卫）。
 
             ### 下载（两个包都需要）
-            - `TypeWords-${{ env.RELEASE_TAG }}-windows-x64-portable.7z` —— 程序主体（`TypeWords.exe` + piper / espeak-ng 离线发音资源，体积小）
+            - `TypeWords-${{ env.RELEASE_TAG }}-windows-x64-portable.7z` —— 程序主体（`TypeWords.exe` + Kokoro 离线语音资源）
             - `TypeWords-${{ env.RELEASE_TAG }}-windows-x64-dicts.7z` —— 词典与文章数据（194 本单词词典 + 4 本文章书，解压后约 418MB）
 
             ### 使用
-            1. 用 7-Zip 把**程序主体**解压到**纯英文路径**（例如 `D:\TypeWords`）。离线发音依赖 espeak-ng 系的单字节文件接口，路径含中文会导致发音失败。
+            1. 用 7-Zip 把**程序主体**解压到**纯英文路径**（例如 `D:\TypeWords`）。离线语音的 espeak-ng 数据依赖单字节文件接口，路径含中文会导致发音失败。
             2. 把 **dicts 数据包**也解压到同一目录（与 `resources/` 合并，合并后出现 `resources/dicts/en/...`）。
             3. 运行 `TypeWords.exe`（无需安装，数据保存在同目录的 `app-data/`）。
             4. 需要 Microsoft Edge WebView2 运行时（Windows 11 自带；Windows 10 一般已随 Edge 安装）。
 
             ### 说明
-            - 程序主体包内包含：`TypeWords.exe` + `resources/piper`（`en_GB-cori-high` 神经语音）+ `resources/espeak-ng`
+            - 程序主体包内包含：`TypeWords.exe` + `resources/kokoro`（sherpa-onnx 运行时 + Kokoro-82M 模型，英式英语 8 个音色，可在设置里切换）
             - 词典/文章数据独立打包，方便只更新词库或程序；缺少数据包时首页词典加载会提示错误
-            - 发音完全离线，设置里可切换 piper / espeak-ng
+            - 发音完全离线（内置引擎仅保留 Kokoro-82M，其余引擎/模型已移除）
             - 从网页版迁移数据：首次启动会弹出导入向导，选择网页版导出的 `TypeWords-User-Data-*.zip`
             - 托盘图标 + `Ctrl + Alt + W` 显示/隐藏主窗口，关闭窗口只是隐藏到托盘
             - 常见问题与目录结构见包内 `README.desktop.md`
@@ -347,9 +344,9 @@ jobs:
             '### TypeWords 桌面版构建',
             '',
             '- 前端产物: dist/ (SPA，已用 scripts/prune-dist-dicts.mjs 移除 dicts，避免打入 exe)',
-            '- 离线发音: piper en_GB-cori-high 优先，回退 espeak-ng (en-gb)',
+            '- 离线语音: Kokoro-82M（英式英语 8 个音色，sherpa-onnx 运行时）',
             '- 发布产物: TypeWords-<tag>-windows-x64-portable.7z（程序主体） + TypeWords-<tag>-windows-x64-dicts.7z（词库/文章数据包）',
-            '- 包内内容: TypeWords.exe + resources/piper + resources/espeak-ng（数据包: resources/dicts）',
+            '- 包内内容: TypeWords.exe + resources/kokoro（数据包: resources/dicts）',
             '- 不再发布 NSIS 安装包',
             '- 发布位置: GitHub Release（不上传 Actions artifact）',
             ''

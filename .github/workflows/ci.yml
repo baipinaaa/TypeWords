@@ -93,15 +93,13 @@ jobs:
           pnpm exec tauri --version
           pnpm desktop:icon
 
-      # espeak-ng 运行时只在 release.yml 里下载解包（约 12MB），门禁里只需让
+      # Kokoro 语音引擎与模型只在 release.yml 里下载解包（约 370MB），门禁里只需让
       # bundle.resources 的 glob 有匹配，避免 tauri-build 因空目录报错。
-      - name: Stub espeak-ng / piper resources
+      - name: Stub kokoro resources
         shell: pwsh
         run: |
-          foreach ($dest in @('src-tauri/resources/espeak-ng', 'src-tauri/resources/piper')) {
-            New-Item -ItemType Directory -Force -Path $dest | Out-Null
-            Set-Content -Path (Join-Path $dest '.placeholder') -Value 'stub'
-          }
+          New-Item -ItemType Directory -Force -Path 'src-tauri/resources/kokoro' | Out-Null
+          Set-Content -Path 'src-tauri/resources/kokoro/.placeholder' -Value 'stub'
 
       - name: cargo check
         working-directory: src-tauri

@@ -5,9 +5,8 @@ import { ref } from 'vue'
 import { ENV, PronunciationApi, SoundFileOptions } from '../config/env'
 import { Toast } from '@/base'
 import { isDesktop } from '../utils/desktop'
-import { cancelEspeakAudio, isEspeakAvailable, logTtsDebug, playEspeak } from './espeak'
-import { cancelPiperAudio, isPiperAvailable, playPiper } from './piper'
-import { getDesktopTtsEngine } from './desktop-tts'
+import { cancelKokoroAudio, isKokoroAvailable, logTtsDebug, playKokoro } from './kokoro'
+import { getDesktopTtsVoice } from './desktop-tts'
 
 /**
  * 获取当前浏览器的 OS+浏览器 组合 key，用于 ttsVoiceMap 的索引
@@ -167,8 +166,7 @@ function getCachedWordAudio(): HTMLAudioElement | null {
 export function cancelWordPracticeAudio() {
   wordPlaybackGeneration++
   ttsPlaybackGeneration++
-  cancelEspeakAudio()
-  cancelPiperAudio()
+  cancelKokoroAudio()
   if (typeof speechSynthesis !== 'undefined') {
     speechSynthesis.pause()
     speechSynthesis.cancel()
@@ -200,20 +198,11 @@ async function playDesktopTtsChainStandalone(text: string, options: TTsPlayOptio
     },
   }
   try {
-    const engine = getDesktopTtsEngine()
-    logTtsDebug('chain.standalone', `engine=${engine} text=${text.slice(0, 24)}`)
-    if (engine === 'espeak') {
-      if (isEspeakAvailable() && (await playEspeak(text, sharedOptions))) return
-      if (generation !== ttsPlaybackGeneration) return
-      if (isPiperAvailable() && (await playPiper(text, sharedOptions))) return
-      if (generation !== ttsPlaybackGeneration) return
-    } else {
-      if (isPiperAvailable() && (await playPiper(text, sharedOptions))) return
-      if (generation !== ttsPlaybackGeneration) return
-      if (isEspeakAvailable() && (await playEspeak(text, sharedOptions))) return
-      if (generation !== ttsPlaybackGeneration) return
-    }
-    // 两个内置引擎都不可用：退到 WebView2 的系统 TTS（英式）
+    const sid = getDesktopTtsVoice()
+    logTtsDebug('chain.standalone', `kokoro sid=${sid} text=${text.slice(0, 24)}`)
+    if (await playKokoro(text, { ...sharedOptions, sid })) return
+    if (generation !== ttsPlaybackGeneration) return
+    // Kokoro 不可用（资源缺失/合成失败）：退到 WebView2 的系统 TTS（英式）
     if (typeof speechSynthesis === 'undefined') return
     logTtsDebug('chain.standalone.speech', text.slice(0, 24))
     const msg = new SpeechSynthesisUtterance(text)
@@ -354,9 +343,9 @@ export function useTTsPlayAudio() {
 
   function play(text: string, options: TTsPlayOptions = {}) {
     if (!text) return
-    // 桌面版（离线）：piper（en-GB cori-high）优先 → espeak-ng 兜底 → 系统 TTS
-    logTtsDebug('play.enter', `desktop=${isEspeakAvailable()} text=${text.slice(0, 24)}`)
-    if (isEspeakAvailable()) {
+    // 桌面版（离线）：Kokoro-82M 离线合成；资源缺失/失败时回退到系统 TTS
+    logTtsDebug('play.enter', `desktop=${isKokoroAvailable()} text=${text.slice(0, 24)}`)
+    if (isKokoroAvailable()) {
       void playDesktopTtsChain(text, options)
       return
     }
@@ -365,6 +354,7 @@ export function useTTsPlayAudio() {
 
   async function playDesktopTtsChain(text: string, options: TTsPlayOptions) {
     const generation = ++ttsPlaybackGeneration
+    const sid = getDesktopTtsVoice()
     const sharedOptions = {
       rate: options.rate ?? settingStore.wordSoundSpeed,
       volume: options.volume ?? settingStore.wordSoundVolume / 100,
@@ -374,24 +364,11 @@ export function useTTsPlayAudio() {
       },
     }
 
-    // 用户选的引擎优先，失败后回退到另一个，两个都不行再用系统 TTS
-    logTtsDebug('chain.start', `engine=${getDesktopTtsEngine()} piper=${isPiperAvailable()} espeak=${isEspeakAvailable()}`)
-    if (getDesktopTtsEngine() === 'espeak') {
-      if (isEspeakAvailable() && (await playEspeak(text, sharedOptions))) return
-      logTtsDebug('chain.espeak-fail', text.slice(0, 24))
-      if (generation !== ttsPlaybackGeneration) return
-      if (isPiperAvailable() && (await playPiper(text, sharedOptions))) return
-      logTtsDebug('chain.piper-fail', text.slice(0, 24))
-      if (generation !== ttsPlaybackGeneration) return
-    } else {
-      if (isPiperAvailable() && (await playPiper(text, sharedOptions))) return
-      logTtsDebug('chain.piper-fail', text.slice(0, 24))
-      if (generation !== ttsPlaybackGeneration) return
-      if (isEspeakAvailable() && (await playEspeak(text, sharedOptions))) return
-      logTtsDebug('chain.espeak-fail', text.slice(0, 24))
-      if (generation !== ttsPlaybackGeneration) return
-    }
-    // 内置引擎都不可用（如资源缺失）时，回退到 WebView2 的系统 TTS
+    logTtsDebug('chain.start', `kokoro sid=${sid} text=${text.slice(0, 24)}`)
+    if (await playKokoro(text, { ...sharedOptions, sid })) return
+    logTtsDebug('chain.kokoro-fail', text.slice(0, 24))
+    if (generation !== ttsPlaybackGeneration) return
+    // 内置引擎不可用（如资源缺失）时，回退到 WebView2 的系统 TTS
     logTtsDebug('chain.speechSynthesis', text.slice(0, 24))
     playWithSpeechSynthesis(text, options)
   }

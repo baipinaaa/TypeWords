@@ -14,9 +14,8 @@
 TypeWords/
 ├── app/                      # 原有前端（少量桌面适配）
 │   ├── core/utils/desktop.ts          # isDesktop() / openExternal() / umami stub
-│   ├── core/hooks/espeak.ts           # 离线发音公共层（WAV blob 缓存/播放）
-│   ├── core/hooks/piper.ts            # 离线神经语音 piper（en_GB-cori-high）
-│   ├── core/hooks/desktop-tts.ts      # 桌面发音引擎选择（piper / espeak-ng，存 localStorage）
+│   ├── core/hooks/kokoro.ts           # 离线神经语音 Kokoro-82M（WAV blob 缓存/播放，命令 kokoro_speak）
+│   ├── core/hooks/desktop-tts.ts      # 桌面发音音色选择（Kokoro 英式 8 音色，存 localStorage）
 │   ├── core/hooks/desktop-data.ts     # 备份文件校验 + 本地落库（无 Supabase）
 │   ├── components/desktop/DesktopDataImportWizard.vue  # 首启数据导入向导
 │   └── plugins/05.desktop.client.ts   # 桌面端插件：统计 stub、离线守卫、手动导入入口
@@ -28,9 +27,8 @@ TypeWords/
 │   ├── tauri.conf.json       # appDirectoriesOverride: "./app-data"
 │   ├── capabilities/default.json
 │   ├── icons/                # 空目录，图标在 CI 里用 pnpm tauri icon 生成
-│   ├── resources/espeak-ng/  # espeak-ng 运行时（CI 下载解包，不入库）
-│   ├── resources/piper/      # piper 运行时 + en_GB-cori-high 模型（CI 下载，不入库）
-│   └── src/{main.rs,lib.rs}  # 托盘 + 全局快捷键 + espeak_speak / piper_speak 命令 + dict 自定义协议（读 resources/dicts）
+│   ├── resources/kokoro/     # sherpa-onnx 运行时 + Kokoro-82M 英式英语模型（CI 下载解包，不入库）
+│   └── src/{main.rs,lib.rs}  # 托盘 + 全局快捷键 + kokoro_speak 命令 + dict 自定义协议（读 resources/dicts）
 └── .github/workflows/
     ├── release.yml           # 打 tag 出 Windows 安装包
     └── ci.yml                # 前端静态产物 + Rust 编译检查
@@ -52,10 +50,10 @@ TypeWords/
 
    - `pnpm install --no-frozen-lockfile`
    - 用 tag 号覆盖 `src-tauri/tauri.conf.json` 的 `version`
-   - 准备 espeak-ng / piper 运行时与 `en_GB-cori-high` 语音模型
+   - 准备 sherpa-onnx 运行时与 Kokoro-82M 英式英语模型（只保留英式子集）
    - `pnpm desktop:icon`（从 `public/favicon.png` 生成 `src-tauri/icons/*`）
    - `pnpm desktop:build` → `tauri build --no-bundle`（其 beforeBuildCommand 为 `pnpm desktop:prepare`：`nuxt generate` 后删掉 `dist/dicts`）
-   - 收集 `out/TypeWords/`（`TypeWords.exe` + `resources/{piper,espeak-ng}` + `README.desktop.md`）
+   - 收集 `out/TypeWords/`（`TypeWords.exe` + `resources/kokoro` + `README.desktop.md`）
    - 打两个 7z（LZMA2 极限压缩）：程序主体 `TypeWords-<tag>-windows-x64-portable.7z` 与数据包 `TypeWords-<tag>-windows-x64-dicts.7z`
    - **直接发布到 GitHub Release**（`softprops/action-gh-release`），不上传 Actions artifact
 
@@ -84,7 +82,7 @@ pnpm desktop:build   # 本地出安装包（需要 NSIS，Tauri 会自动下载�
 
 | 文件 | 说明 |
 | --- | --- |
-| `TypeWords-<tag>-windows-x64-portable.7z` | 程序主体：`TypeWords.exe` + `resources/piper`（~274MB，含 en_GB-cori-high 模型）+ `resources/espeak-ng`（~24MB）+ `README.desktop.md`，约 300MB+ 原始大小 |
+| `TypeWords-<tag>-windows-x64-portable.7z` | 程序主体：`TypeWords.exe` + `resources/kokoro`（sherpa-onnx 运行时约 27MB + Kokoro-82M 模型约 370MB 原始）+ `README.desktop.md` |
 | `TypeWords-<tag>-windows-x64-dicts.7z` | 词典/文章数据包：194 本单词词典 + 4 本文章书（解压后约 418MB），解压后得到 `resources/dicts/{en/word,en/article}/*.json` |
 
 使用方式：两个包都解压到同一个**纯英文路径**（如 `D:\TypeWords`），数据包的 `resources/` 会与程序主体的 `resources/` 合并。
@@ -130,8 +128,8 @@ zip 里若带 `mp3/` 目录（自定义文章音频），会一并导入。
 | 外链入口（侧边栏「反馈」「文档」、右键菜单「语法分析」「有道翻译」、社交渠道图标、浏览器插件排查、Supabase 文档链接） | 显示 | **代码层面已删除**，无渲染入口 |
 | 第三方词典 iframe（有道/金山） | 内嵌 iframe 查词 | **不渲染**，未收录时提示离线不可查 |
 | 远程字体（fonts.gstatic.com） | 加载 Garamond | 改为 `local()` 回退系统衬线字体，零请求 |
-| 单词发音 | 有道 `dictvoice` 在线音频（美音/英音可选） | **内置 piper（en_GB-cori-high）神经语音离线合成**，失败回退 espeak-ng，零联网 |
-| 桌面发音引擎 | 无（网页版只有美音/英音） | **设置里可切换 piper / espeak-ng**（默认 piper，选择存 localStorage）；网页版的美音/英音选择器在桌面端隐藏 |
+| 单词发音 | 有道 `dictvoice` 在线音频（美音/英音可选） | **内置 Kokoro-82M（英式英语 8 个音色）神经语音离线合成**，零联网 |
+| 桌面发音音色 | 无（网页版只有美音/英音） | **设置里可选 8 个 Kokoro 英式音色**（默认 bf_emma，选择存 localStorage）；网页版的美音/英音选择器在桌面端隐藏 |
 | 新手教程（Shepherd 引导 + 收藏引导弹窗） | 首次练习自动弹出 | **桌面端不加载**（`PracticeOnboardingHost` 不渲染） |
 | 小程序推广 / IE 提示 | 显示 | 隐藏 |
 | 百度网络翻译 | 按钮存在（但 appid/key 从未配置，实为不可用） | 按钮与引擎下拉**已摘除**，保留「拆分句子」与手动翻译 |
@@ -139,12 +137,11 @@ zip 里若带 `mp3/` 目录（自定义文章音频），会一并导入。
 | 关闭窗口 | — | 隐藏到托盘；托盘菜单「退出」才真正退出 |
 | 全局快捷键 | — | `Ctrl + Alt + W` 显示/隐藏主窗口 |
 
-发音：单词发音与例句朗读**全部在本地合成**，三级优先级（可在设置里切换前两级的顺序，默认 piper 优先）：
-1. **piper + `en_GB-cori-high`**（VITS 神经语音，自然人声，英式）—— `src-tauri/resources/piper`
-2. **espeak-ng**（机械音但极轻量，英式 `-v en-gb`）—— `src-tauri/resources/espeak-ng`
-3. WebView2 系统 `speechSynthesis`（仅在两者都缺失时兜底）
+发音：单词发音与例句朗读**全部在本地合成**，发音链：
+1. **Kokoro-82M**（`kokoro-multi-lang-v1_0` 英式英语音色，sherpa-onnx 运行时）—— `src-tauri/resources/kokoro`
+2. WebView2 系统 `speechSynthesis`（仅在 Kokoro 资源缺失/合成失败时兜底，英式 en-GB）
 
-语速跟随设置里的「速度」滑块（piper 映射到 `--length_scale`，espeak 映射到 `-s`，基准 165 wpm），
+语速跟随设置里的「速度」滑块（映射到 sherpa-onnx 的 `--speed`，基准 165 wpm），
 完全离线、不依赖系统语音包。
 
 ### 离线发音链路
@@ -152,26 +149,20 @@ zip 里若带 `mp3/` 目录（自定义文章音频），会一并导入。
 ```
 app/core/hooks/sound.ts  useTTsPlayAudio()
    └─ playDesktopTtsChain()
-        ├─ piper.ts  playPiper()  ─→ invoke('piper_speak', { text, speed })
-        │     └─ src-tauri/src/lib.rs  piper_speak()          // spawn_blocking
-        │          └─ piper.exe --model voices/en_GB-cori-high.onnx \
-        │                      --config voices/en_GB-cori-high.onnx.json \
-        │                      --output_file <cache>.wav --length_scale <165/speed>
-        │                      （文本从 stdin 写入）
-        ├─ espeak.ts  playEspeak() ─→ invoke('espeak_speak', { text, speed })
-        │     └─ espeak-ng.exe -v en-gb -s <speed> -w <cache>.wav <text>
-        │          └─ ESPEAK_DATA_PATH=<resources/espeak-ng>
+        └─ kokoro.ts  playKokoro() ─→ invoke('kokoro_speak', { text, speed, sid })
+             └─ src-tauri/src/lib.rs  kokoro_speak()          // spawn_blocking
+                  └─ sherpa-onnx-offline-tts.exe --kokoro-model=model.onnx \
+                       --kokoro-voices=voices.bin --kokoro-tokens=tokens.txt \
+                       --kokoro-data-dir=espeak-ng-data --kokoro-lexicon=lexicon-gb-en.txt \
+                       --num-threads=2 --sid=<20..27> --speed=<165/speed> --output-filename=<cache>.wav <text>
         └─ playWithSpeechSynthesis()                              // 最后兜底
    └─ 返回 WAV 字节（tauri::ipc::Response::new）→ Blob URL 缓存 → <audio> 播放
 ```
 
-- WAV 分别落在 `app-data/caches/piper-wav/<hash>.wav` 与 `app-data/caches/espeak-wav/<hash>.wav`，
-  同一段文本第二次播放直接读缓存。
-- piper 首次合成需要加载 110 MB 模型（约 1–3 秒），之后走缓存；应用启动时会在后台用
-  `piper_warmup()` 跑一次合成做预热（把模型送进系统文件缓存），失败静默忽略。
-  加载失败只会退化一次，本次会话内不再尝试 piper，直接走 espeak-ng。
-- 两者都失败时回退到 WebView2 的 `speechSynthesis`，控制台打印 `[desktop-tts]` / `[piper]`。
-- 网页版完全不受影响：`isEspeakAvailable()` 在非 Tauri 环境恒为 `false`，走的还是原来的系统 TTS。
+- WAV 落在 `app-data/caches/kokoro-wav/<hash>.wav`，同一段文本（同一音色/语速）第二次播放直接读缓存。
+- 模型约 310MB，首次合成有数秒加载耗时；之后走缓存。合成失败会在本次会话内停止尝试并回退到 `speechSynthesis`，
+  控制台打印 `[kokoro]`，`<app_cache_dir>/tts.log` 与 localStorage `typewords:tts-debug` 记录链路日志。
+- 网页版完全不受影响：`isKokoroAvailable()` 在非 Tauri 环境恒为 `false`，走的还是原来的系统 TTS。
 
 ### 零联网保证（三道闸）
 
@@ -181,7 +172,7 @@ app/core/hooks/sound.ts  useTTsPlayAudio()
    `fetch` / `XMLHttpRequest` / `WebSocket` / `EventSource`，外部地址一律阻断并 `console.warn`
    （便于定位漏网的调用点）。
 3. **代码层短路**：不注入 `t.js`（51.LA）、不注册 Service Worker、查词接口直接返回空、
-   发音走本地 espeak-ng、外链只提示。
+   发音走本地 Kokoro-82M、外链只提示。
 
 验证方式：打开 DevTools（`Ctrl+Shift+I` 在打包版被禁用时，可用系统代理或抓包工具）确认
 除 `http://tauri.localhost` 之外没有任何出站请求。
@@ -197,10 +188,10 @@ app/core/hooks/sound.ts  useTTsPlayAudio()
 - [ ] 首启导入向导能用网页版导出的 zip 完整恢复数据
 - [ ] 跟写/默写/听写/自测四种模式各跑一组，跟写每 7 词插入的默写组正常，结算后 `fsrsData` 落库
 - [ ] 中文输入法在练习输入框里不卡死（重点回归项）
-- [ ] 单词发音是英式神经语音（piper cori-high），例句朗读同样有声，断网仍可用；调节语速滑块后语速跟着变
+- [ ] 单词发音是英式神经语音（Kokoro-82M，可在设置里切换 8 个英式音色），例句朗读同样有声，断网仍可用；调节语速滑块后语速跟着变
 - [ ] 只解压程序主体（不装 dicts 数据包）时：首页词典加载给出可读提示
 - [ ] 两个包解压到同一目录后，`resources/dicts/en/word/CET4_T.json` 与 `GaoKao_3500.json` 存在，194 本词典都能打开
-- [ ] `app-data/caches/piper-wav/` 与 `app-data/caches/espeak-wav/` 下生成了 wav 缓存文件
+- [ ] `app-data/caches/kokoro-wav/` 下生成了 wav 缓存文件
 - [ ] `goYoudao` 等外链点击后只弹「离线」提示，不打开浏览器、不留空白窗口
 - [ ] 页面里看不到外链入口：侧边栏无「反馈」「文档」，文档页只说离线、练习右键菜单无「语法分析/有道翻译」、帮助页无问卷/群二维码、设置页无 Supabase
 - [ ] 托盘「显示主窗口 / 退出」正常，`Ctrl+Alt+W` 能切出窗口

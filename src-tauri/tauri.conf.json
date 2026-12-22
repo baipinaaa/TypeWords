@@ -57,8 +57,7 @@
       }
     },
     "resources": [
-      "resources/espeak-ng/**/*",
-      "resources/piper/**/*"
+      "resources/kokoro/**/*"
     ]
   },
   "plugins": {}

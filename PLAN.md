@@ -506,3 +506,15 @@ step 15（dist 产物）、27（appDirectoriesOverride）、29（Shepherd 桌面
 | 前端加载 | `withDictBaseURL()`：桌面端为 `/dicts/...` 拼 `http://dict.localhost`（非 Windows `dict://localhost`），web 端原样；`_getDictDataByUrl` 失败时 `Toast.error` 提示缺数据包 | `app/core/utils/base-url.ts`、`app/core/utils/index.ts` |
 | CI 发布 | 新增「Pack dicts data archive」步骤产出 `TypeWords-<tag>-windows-x64-dicts.7z`（内含 `resources/dicts/...`），程序主体包只含 exe + piper/espeak-ng；Release 说明与 Build summary 同步更新 | `.github/workflows/release.yml` |
 | 文档 | 产物说明/使用方式/验收项更新为两个 7z 包 | `README.desktop.md` |
+
+### 偏差 12：离线发音引擎替换为 Kokoro-82M（只保留英式音色，移除 piper / espeak-ng）
+
+用户要求：「OK，你接入吧。一体积：只保留Kokoro-82M，其他的模型去掉。二不做本地试听」。
+
+| 项 | 改动 | 落点 |
+| --- | --- | --- |
+| Rust | 删除 espeak/piper 相关命令与函数，新增 `kokoro_speak(app, text, speed, sid)`：调用 `sherpa-onnx-offline-tts.exe`（`--kokoro-model/--kokoro-voices/--kokoro-tokens/--kokoro-data-dir/--kokoro-lexicon=lexicon-gb-en.txt --sid 20..27 --speed`），SipHash 缓存到 `app-data/caches/kokoro-wav/`，沿用 `CREATE_NO_WINDOW`/`tts.log`/`require_ascii`；移除启动预热 | `src-tauri/src/lib.rs` |
+| 资源 | resources 改为 `resources/kokoro/**/*`；删除 `resources/espeak-ng`、`resources/piper`，新增 `resources/kokoro/README.md` | `src-tauri/tauri.conf.json`、`src-tauri/resources/` |
+| 前端 | 删除 `espeak.ts`/`piper.ts`，新增 `kokoro.ts`（playKokoro/getKokoroWavUrl/cancelKokoroAudio/isKokoroAvailable/kokoroBroken）；`desktop-tts.ts` 改为 Kokoro 英式 8 音色选择（sid 20–27，默认 21 bf_emma，localStorage `typewords:kokoro-voice`）；`sound.ts` 链改为 Kokoro → 系统 speechSynthesis；`SoundSetting.vue` 「桌面发音引擎」改为「桌面发音音色」8 音色下拉 | 前端 4 文件 |
+| CI | `release.yml` 新增「Fetch Kokoro-82M runtime and English model」：下载 sherpa-onnx v2.0.4 win-x64 shared MD Release（27MB）与 kokoro-multi-lang-v1_0.tar.bz2，只保留 model.onnx/voices.bin/tokens.txt/lexicon-gb-en.txt/espeak-ng-data，并用与 Rust 相同参数做一次冒烟合成；便携收集与 Release 文案同步更新；`ci.yml` stub 改为 `resources/kokoro` | `.github/workflows/{release,ci}.yml` |
+| 文档 | README 目录结构/产物/行为差异/发音链路/验收项全部改为 Kokoro | `README.desktop.md` |

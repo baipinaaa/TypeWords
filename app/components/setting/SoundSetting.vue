@@ -6,7 +6,7 @@ import SoundMasterControl from './SoundMasterControl.vue'
 import { useSettingStore } from '@/core/stores/setting.ts'
 import { ENV, SoundFileOptions } from '@/core/config/env.ts'
 import { getBrowserKey, getAudioFileUrl, usePlayAudio } from '@/core/hooks/sound.ts'
-import { desktopTtsEngineModel } from '@/core/hooks/desktop-tts.ts'
+import { desktopTtsVoiceModel, KOKORO_VOICES } from '@/core/hooks/desktop-tts.ts'
 import {
   useSoundMasterSettings,
   SOUND_VOLUME_ITEMS,
@@ -14,8 +14,8 @@ import {
 } from '@/core/composables/useSoundMasterSettings.ts'
 
 const settingStore = useSettingStore()
-// 桌面版离线发音引擎：piper 神经语音 / espeak-ng
-const desktopTtsEngine = desktopTtsEngineModel
+// 桌面版离线发音音色：Kokoro-82M 英式音色
+const desktopTtsVoice = desktopTtsVoiceModel
 const {
   volumeExpanded,
   volumeIsUnified,
@@ -112,10 +112,9 @@ function previewTtsVoice(voiceName: string) {
     <SettingItem :title="$t('word_auto_pronunciation')">
       <Switch v-model="settingStore.wordSound" />
     </SettingItem>
-    <SettingItem title="桌面发音引擎" desc="piper 为神经语音，音质接近真人（模型约 110MB）；espeak-ng 为机械音，体积小、响应快。选中的引擎失败时会自动回退到另一个。">
-      <Select v-model="desktopTtsEngine" :placeholder="$t('please_select')" class="w-50!">
-        <Option label="piper（en_GB-cori-high）" value="piper" />
-        <Option label="espeak-ng（en-gb）" value="espeak" />
+    <SettingItem title="桌面发音音色" desc="离线 Kokoro-82M 神经语音（英式英语），提供 8 个英式音色；资源缺失时回退到系统 TTS。">
+      <Select v-model="desktopTtsVoice" :placeholder="$t('please_select')" class="w-50!">
+        <Option v-for="voice in KOKORO_VOICES" :key="voice.sid" :label="voice.label" :value="voice.sid" />
       </Select>
     </SettingItem>
     <SettingItem v-if="showVolumeSubsInSections" :title="$t('volume')">

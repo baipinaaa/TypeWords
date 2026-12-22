@@ -1,14 +1,14 @@
 import { isDesktop } from '../utils/desktop'
+import { DEFAULT_KOKORO_SID } from './desktop-tts'
 
 /**
- * 桌面版离线发音的公共播放层。
+ * 桌面版离线发音：Kokoro-82M（sherpa-onnx 的 kokoro 离线 TTS，英式英语音色）。
  *
- * 合成在 Rust 侧完成（命令名由调用方给出，如 `espeak_speak` / `piper_speak`），
- * 返回的 WAV 字节在前端变成 Blob URL 播放，不产生任何网络请求，
- * 也不依赖 WebView2 是否装了英文语音包。
+ * 合成在 Rust 侧完成（命令 `kokoro_speak`），返回的 WAV 字节在前端变成 Blob URL 播放，
+ * 不产生任何网络请求，也不依赖 WebView2 是否装了英文语音包。
  */
 
-/** espeak-ng 基准语速（每分钟词数），与 WebView2 TTS 的 rate=1 大致对齐 */
+/** 语速基准（wpm），与 WebView2 TTS 的 rate=1 大致对齐 */
 const BASE_SPEED = 165
 const MAX_SPEED = 450
 const MIN_SPEED = 80
@@ -20,6 +20,9 @@ const pendingCache = new Map<string, Promise<string | null>>()
 
 let activeAudio: HTMLAudioElement | null = null
 let playbackToken = 0
+
+/** 记录 Kokoro 是否已经失败过，避免每次发音都白等一次失败的合成 */
+let kokoroBroken = false
 
 const DEBUG_KEY = 'typewords:tts-debug'
 
@@ -49,6 +52,10 @@ export function isDesktopTtsAvailable(): boolean {
   return isDesktop() && Boolean((window as any).__TAURI_INTERNALS__)
 }
 
+export function isKokoroAvailable(): boolean {
+  return isDesktopTtsAvailable() && !kokoroBroken
+}
+
 function speedFromRate(rate?: number): number {
   const value = Math.round(BASE_SPEED * (rate && rate > 0 ? rate : 1))
   return Math.min(MAX_SPEED, Math.max(MIN_SPEED, value))
@@ -74,24 +81,25 @@ function trimCache() {
   }
 }
 
-async function requestWavBlob(command: string, text: string, speed: number): Promise<Blob | null> {
+async function requestWavBlob(text: string, speed: number, sid: number): Promise<Blob | null> {
   try {
     const { invoke } = await import('@tauri-apps/api/core')
-    const payload = await invoke(command, { text, speed })
+    const payload = await invoke('kokoro_speak', { text, speed, sid })
     return toWavBlob(payload)
   } catch (error) {
-    console.warn(`[desktop-tts] ${command} 合成失败`, error)
-    logTtsDebug('synth.fail', `${command} ${String(error)}`)
+    console.warn('[kokoro] 合成失败', error)
+    logTtsDebug('synth.fail', `kokoro ${String(error)}`)
     return null
   }
 }
 
 /** 取（或合成）文本对应的 WAV Blob URL；失败返回 null，由调用方回退 */
-export async function getDesktopTtsWavUrl(command: string, text: string, rate?: number): Promise<string | null> {
+export async function getKokoroWavUrl(text: string, rate?: number, sid?: number): Promise<string | null> {
   const content = (text || '').trim()
   if (!content) return null
   const speed = speedFromRate(rate)
-  const key = `${command}|${speed}|${content}`
+  const voice = sid ?? DEFAULT_KOKORO_SID
+  const key = `kokoro|${voice}|${speed}|${content}`
 
   const cached = wavUrlCache.get(key)
   if (cached) return cached
@@ -100,7 +108,7 @@ export async function getDesktopTtsWavUrl(command: string, text: string, rate?: 
   if (pending) return pending
 
   const task = (async () => {
-    const blob = await requestWavBlob(command, content, speed)
+    const blob = await requestWavBlob(content, speed, voice)
     if (!blob) return null
     const url = URL.createObjectURL(blob)
     wavUrlCache.set(key, url)
@@ -116,7 +124,7 @@ export async function getDesktopTtsWavUrl(command: string, text: string, rate?: 
   }
 }
 
-export function stopDesktopTtsAudio() {
+export function stopKokoroAudio() {
   playbackToken++
   if (activeAudio) {
     activeAudio.onended = null
@@ -131,35 +139,38 @@ export function stopDesktopTtsAudio() {
   }
 }
 
-export interface DesktopTtsPlayOptions {
+export interface KokoroPlayOptions {
   rate?: number
   volume?: number
+  sid?: number
   onEnd?: () => void
 }
 
 /**
  * 播放一段语音。resolve 为 true 表示已成功开始播放（或已被新播放取消），
- * resolve 为 false 表示合成/播放失败，调用方可以回退到别的引擎。
+ * resolve 为 false 表示合成/播放失败，调用方可以回退到系统 TTS。
  * 只有成功路径（含自然结束/报错结束）才会调用 onEnd。
  */
-export async function playDesktopTts(
-  command: string,
-  text: string,
-  options: DesktopTtsPlayOptions = {}
-): Promise<boolean> {
+export async function playKokoro(text: string, options: KokoroPlayOptions = {}): Promise<boolean> {
   const content = (text || '').trim()
   if (!content || typeof Audio === 'undefined') return false
+  if (!isKokoroAvailable()) return false
 
   const token = ++playbackToken
-  logTtsDebug('play.enter', `${command} speed=${speedFromRate(options.rate)} text=${content.slice(0, 24)}`)
-  const url = await getDesktopTtsWavUrl(command, content, options.rate)
+  const sid = options.sid ?? DEFAULT_KOKORO_SID
+  logTtsDebug(
+    'play.enter',
+    `kokoro sid=${sid} speed=${speedFromRate(options.rate)} text=${content.slice(0, 24)}`
+  )
+  const url = await getKokoroWavUrl(content, options.rate, sid)
   // 已被后一次播放取代：不算失败，也不再回调 onEnd
   if (token !== playbackToken) {
-    logTtsDebug('play.superseded', command)
+    logTtsDebug('play.superseded', 'kokoro')
     return true
   }
   if (!url) {
-    logTtsDebug('play.no-url', command)
+    kokoroBroken = true
+    logTtsDebug('play.no-url', 'kokoro')
     return false
   }
 
@@ -193,39 +204,19 @@ export async function playDesktopTts(
     await audio.play()
     return true
   } catch (error) {
-    console.warn(`[desktop-tts] ${command} 播放失败`, error)
-    logTtsDebug('play.fail', `${command} ${String(error)}`)
+    console.warn('[kokoro] 播放失败', error)
+    logTtsDebug('play.fail', `kokoro ${String(error)}`)
     if (activeAudio === audio) activeAudio = null
     finished = true
     return false
   }
 }
 
-/* ------------------------------------------------------------------ */
-/* espeak-ng（英式英语，轻量兜底引擎）                                  */
-/* ------------------------------------------------------------------ */
-
-/** espeak-ng 对应的 Tauri 命令名 */
-export const ESPEAK_COMMAND = 'espeak_speak'
-
-export function isEspeakAvailable(): boolean {
-  return isDesktopTtsAvailable()
+export function cancelKokoroAudio() {
+  stopKokoroAudio()
 }
 
-export interface EspeakPlayOptions extends DesktopTtsPlayOptions {}
-
-export function getEspeakWavUrl(text: string, rate?: number): Promise<string | null> {
-  return getDesktopTtsWavUrl(ESPEAK_COMMAND, text, rate)
-}
-
-export function playEspeak(text: string, options: EspeakPlayOptions = {}): Promise<boolean> {
-  return playDesktopTts(ESPEAK_COMMAND, text, options)
-}
-
-export function stopEspeakAudio() {
-  stopDesktopTtsAudio()
-}
-
-export function cancelEspeakAudio() {
-  stopDesktopTtsAudio()
+/** 调试用：重置「Kokoro 已损坏」标记 */
+export function resetKokoroState() {
+  kokoroBroken = false
 }
