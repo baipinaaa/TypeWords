@@ -61,6 +61,20 @@ function normalizeStoredDict(val: any): Dict {
   if (!next.enName && !next.en_name) {
     next.enName = String(next.id)
   }
+  // 旧版自制「高考」词库(id=2, Gaokao_T.json)迁移到官网「高考 3500 词」
+  if (next.url === 'Gaokao_T.json') {
+    next.id = 132
+    next.enName = 'gaokao3500'
+    next.name = '高考 3500 词'
+    next.description = '高考常见词 3500'
+    next.url = 'GaoKao_3500.json'
+    next.category = '青少年英语'
+    next.tags = ['通用']
+    next.length = 3875
+    next.words = []
+    next.lastLearnIndex = 0
+    next.complete = false
+  }
   if (Array.isArray(next.words) && next.words.length) {
     next.length = next.words.length
   }
