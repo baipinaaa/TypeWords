@@ -13,7 +13,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   prev: []
   next: [val: boolean]
-  openNotice: []
 }>()
 
 const prevWord: Word | null = $computed(() => {
@@ -39,11 +38,6 @@ const settingStore = useSettingStore()
         <div class="word">{{ prevWord.word }}</div>
       </div>
     </Tooltip>
-
-    <div class="center gap-1 absolute w-full cp" v-if="settingStore.showConflictNotice2" @click="emit('openNotice')">
-      <IconFluentQuestionCircle20Regular />
-      <span class="">无法输入？</span>
-    </div>
 
     <Tooltip :title="`下一个(${settingStore.shortcutKeyMap[ShortcutKey.Next]})`">
       <div class="relative center gap-2 cp float-right mr-3" @click="emit('next', false)" v-if="nextWord">

@@ -735,10 +735,6 @@ export async function isNewUser() {
   return JSON.stringify(base.$state) === JSON.stringify({ ...getDefaultBaseState(), ...{ load: true } })
 }
 
-export function jump2Feedback() {
-  window.open('https://v.wjx.cn/vm/ev0W7fv.aspx#', '_blank')
-}
-
 export function isIOS() {
   //@ts-ignore
   const userAgent = navigator.userAgent || navigator.vendor || window.opera
@@ -813,8 +809,4 @@ export function normalizeWord(word: string) {
     .split('')
     .map(ch => charMap[ch] || ch)
     .join('')
-}
-
-export function goYoudao(word: string) {
-  window.open(`https://www.youdao.com/result?word=${word}&lang=en`, '_blank')
 }

@@ -53,8 +53,6 @@ export interface SettingState {
   firstTime: number
   webAppVersion: number
   load: boolean
-  conflictNotice: boolean // 其他脚本/插件冲突提示
-  showConflictNotice2: boolean // 其他脚本/插件冲突提示
   showUsageTips: boolean //  显示使用提示
   ignoreSimpleWord: boolean // 忽略简单词
   wordPracticeMode: WordPracticeMode // 单词练习模式
@@ -127,8 +125,6 @@ export const getDefaultSettingState = (): SettingState => ({
   firstTime: Date.now(),
   webAppVersion: APP_VERSION.version,
   load: false,
-  conflictNotice: true,
-  showConflictNotice2: true,
   showUsageTips: true,
   ignoreSimpleWord: false,
   wordPracticeMode: WordPracticeMode.System,

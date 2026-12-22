@@ -1,12 +1,8 @@
 <script setup lang="ts">
-import { APP_NAME, GITHUB, Origin } from '@/core/config/env.ts'
-import { BaseIcon } from '@/base'
-import { isDesktop } from '@/core/utils/desktop.ts'
+import { APP_NAME } from '@/core/config/env.ts'
 import { usePlayBeep, usePlayCorrect, usePlayKeyboardAudio } from '@/core/hooks/sound.ts'
 
 definePageMeta({ layout: 'empty' })
-
-const desktop = isDesktop()
 
 onMounted(() => {
   startTypingAnimation()
@@ -187,11 +183,6 @@ useSeoMeta({
             >{{ $t('nav_articles') }}</NuxtLink
           >
           <NuxtLink
-            to="/doc"
-            class="font-medium text-[var(--hw-text-2)] no-underline hover:text-[var(--hw-text)] transition-colors duration-150"
-            >{{ $t('nav_resources') }}</NuxtLink
-          >
-          <NuxtLink
             to="/help"
             class="font-medium text-[var(--hw-text-2)] no-underline hover:text-[var(--hw-text)] transition-colors duration-150"
             >{{ $t('nav_help') }}</NuxtLink
@@ -199,19 +190,6 @@ useSeoMeta({
         </nav>
         <!-- Actions -->
         <div class="ml-auto flex items-center gap-2 text-[var(--hw-text-2)]">
-          <!-- GitHub（桌面版为离线版本，不展示外链） -->
-          <a
-            v-if="!desktop"
-            class="flex center gap-1 text-[var(--hw-text-2)] no-underline"
-            :href="GITHUB"
-            target="_blank"
-            aria-label="Github project address"
-          >
-            <BaseIcon title="Github" noBg>
-              <IconSimpleIconsGithub />
-            </BaseIcon>
-            <span class="text-xl">9k</span>
-          </a>
           <!-- Mobile menu button -->
           <button
             class="flex md:hidden items-center justify-center w-8 h-8 rounded-lg bg-transparent text-[var(--hw-text-2)] cursor-pointer"
@@ -246,22 +224,6 @@ useSeoMeta({
         <div class="relative z-1 max-w-[1200px] mx-auto w-full flex flex-col lg:flex-row items-center gap-10 lg:gap-14">
           <!-- ── Left: 文字区 ── -->
           <div class="flex-1 text-center lg:text-left">
-            <!-- Social proof badge -->
-            <div v-if="!desktop" class="flex justify-center lg:justify-start mb-5">
-              <a
-                :href="GITHUB"
-                target="_blank"
-                class="inline-flex items-center gap-2 text-[1rem] font-semibold text-[#7c3aed] no-underline px-3.5 py-1.5 rounded-full border border-[rgba(124,58,237,.3)] bg-[rgba(124,58,237,.06)] hover:bg-[rgba(124,58,237,.12)] transition-all duration-150 cursor-pointer"
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" class="shrink-0">
-                  <path
-                    d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"
-                  />
-                </svg>
-                9k+ GitHub Stars · {{ $t('hero_badge') }}
-              </a>
-            </div>
-
             <!-- Title -->
             <h1 class="hero-title flex flex-col mt-0 mb-4 leading-[1.08]">
               <span
@@ -316,18 +278,6 @@ useSeoMeta({
               </div>
             </div>
 
-            <div class="mini-qr-card w-full box-border mb-3 flex sm:hidden">
-              <NuxtImg
-                src="/imgs/mini.png"
-                :alt="$t('mini_program')"
-                class="w-24 h-24 rounded-xl shrink-0 border border-[var(--hw-border)]"
-              />
-              <div class="flex flex-col gap-0.5 flex-1 min-w-0">
-                <div class="text-lg font-semibold text-[var(--hw-text)]">{{ $t('mini_program') }}</div>
-                <div class="text-sm text-[var(--hw-text-3)] leading-[1.5]">{{ $t('mini_program_desc') }}</div>
-              </div>
-            </div>
-
             <!-- CTA buttons -->
             <div
               class="flex gap-3 justify-center lg:justify-start flex-col sm:flex-row items-stretch sm:items-center flex-wrap"
@@ -350,47 +300,8 @@ useSeoMeta({
                 </svg>
                 {{ $t('hero_cta_start') }}
               </button>
-              <a
-                v-if="!desktop"
-                class="inline-flex items-center justify-center gap-2 px-7 h-12 rounded-xl font-semibold text-[.97rem] text-[var(--hw-text)] bg-transparent border border-solid border-[var(--hw-border)] no-underline hover:bg-[rgba(124,58,237,.06)] hover:border-[#7c3aed] hover:text-[#7c3aed] transition-all duration-200 sm:w-auto"
-                :href="GITHUB"
-                target="_blank"
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" class="shrink-0">
-                  <path
-                    d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.865 8.166 6.839 9.489.5.092.682-.217.682-.482 0-.237-.008-.866-.013-1.7-2.782.603-3.369-1.342-3.369-1.342-.454-1.155-1.11-1.462-1.11-1.462-.908-.62.069-.608.069-.608 1.003.07 1.531 1.03 1.531 1.03.892 1.529 2.341 1.087 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.11-4.555-4.943 0-1.091.39-1.984 1.029-2.683-.103-.253-.446-1.27.098-2.647 0 0 .84-.269 2.75 1.025A9.578 9.578 0 0 1 12 6.836c.85.004 1.705.114 2.504.336 1.909-1.294 2.747-1.025 2.747-1.025.546 1.377.203 2.394.1 2.647.64.699 1.028 1.592 1.028 2.683 0 3.842-2.339 4.687-4.566 4.935.359.309.678.919.678 1.852 0 1.336-.012 2.415-.012 2.741 0 .267.18.579.688.481C19.138 20.163 22 16.418 22 12c0-5.523-4.477-10-10-10z"
-                  />
-                </svg>
-                {{ $t('hero_cta_github') }}
-              </a>
             </div>
 
-            <!-- 网站地址 -->
-            <div v-if="!desktop" class="flex justify-center lg:justify-start mt-4">
-              <a
-                :href="Origin"
-                target="_blank"
-                class="inline-flex items-center gap-1.5 text-[var(--hw-text-3)] no-underline hover:text-[#7c3aed] transition-colors duration-150"
-              >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  class="shrink-0 opacity-50"
-                >
-                  <circle cx="12" cy="12" r="10" />
-                  <path
-                    d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"
-                  />
-                </svg>
-                {{ Origin }}
-              </a>
-            </div>
           </div>
 
           <!-- ── Right: Demo 卡片 + 小程序码 ── -->
@@ -519,18 +430,6 @@ useSeoMeta({
               </div>
             </div>
 
-            <!-- ── 小程序码 — 独立卡片（不再混入 CTA 按钮旁） ── -->
-            <div v-if="!desktop" class="mini-qr-card w-full box-border flex">
-              <NuxtImg
-                src="/imgs/mini.png"
-                :alt="$t('mini_program')"
-                class="w-24 h-24 rounded-xl shrink-0 border border-[var(--hw-border)]"
-              />
-              <div class="flex flex-col gap-0.5 flex-1 min-w-0">
-                <div class="text-lg font-semibold text-[var(--hw-text)]">{{ $t('mini_program') }}</div>
-                <div class="text-sm text-[var(--hw-text-3)] leading-[1.5]">{{ $t('mini_program_desc') }}</div>
-              </div>
-            </div>
           </div>
         </div>
       </section>
@@ -678,8 +577,4 @@ useSeoMeta({
   }
 }
 
-/* 小程序码卡片 */
-.mini-qr-card {
-  @apply items-center gap-3 bg-[var(--hw-bg-card)] border border-[var(--hw-border)] rounded-xl px-4 py-3 shadow-[var(--hw-shadow-sm)] hover:border-[rgba(124,58,237,.4)] hover:shadow-[var(--hw-shadow-md)] transition-all duration-200;
-}
 </style>

@@ -19,9 +19,7 @@ import { useBaseStore } from '@/core/stores/base.ts'
 import { usePracticeStore } from '@/core/stores/practice.ts'
 import { getDefaultDict, getDefaultWord } from '@/core/types/func.ts'
 import PracticeLayout from '@/components/PracticeLayout.vue'
-import PracticeOnboardingHost from '@/components/word/PracticeOnboardingHost.vue'
 // 桌面版不展示新手教程（Shepherd 引导）与收藏引导弹窗
-import { isDesktop } from '@/core/utils/desktop.ts'
 import { DICT_LIST } from '@/core/config/env.ts'
 import GroupList from '@/components/word/GroupList.vue'
 import {
@@ -51,7 +49,6 @@ const store = useBaseStore()
 const statStore = usePracticeStore()
 const dataSync = useDataSyncPersistence()
 const wordPersistence = usePracticeWordPersistence()
-const onboardingHostRef = ref<InstanceType<typeof PracticeOnboardingHost>>()
 const notifyPractice: PracticeNotifier = (level, message) => {
   Toast[level](message)
 }
@@ -567,7 +564,6 @@ useEvents([
             :isWordMasked="effective.isWordMasked"
             @next="nav.next(false)"
             @prev="nav.prev"
-            @openNotice="onboardingHostRef?.openConflictNotice2"
           />
           <TypeWord
             :word="word"
@@ -631,12 +627,6 @@ useEvents([
     </template>
   </PracticeLayout>
   <Statistics v-model="isComplete" :loading="settling" />
-  <PracticeOnboardingHost
-    v-if="!isDesktop()"
-    ref="onboardingHostRef"
-    :ready="data.words.length > 0"
-    :dict-id="String(route.params.id ?? '')"
-  />
   <Dialog
     v-model="showRemoteReloadDialog"
     title="检测到其他设备的新进度，是否重新加载？"

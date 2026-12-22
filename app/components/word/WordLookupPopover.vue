@@ -7,32 +7,15 @@ import { usePlayWordAudio } from '@/core/hooks/sound.ts'
 import { closeWordLookup, wordLookupState } from '@/core/hooks/useWordLookup.ts'
 import { openWordCollectPicker } from '@/core/hooks/useWordCollectPicker.ts'
 import { getDefaultWord } from '@/core/types/func.ts'
-import { isDesktop } from '@/core/utils/desktop'
 import TranslationList from './TranslationList.vue'
 
 const { t: $t } = useI18n()
 const settingStore = useSettingStore()
 const playWordAudio = usePlayWordAudio()
-// 桌面版为纯离线版本：不渲染第三方词典 iframe，也不给外部跳转入口
-const desktop = isDesktop()
 const popover = ref<HTMLElement | null>(null)
-const dictionaryTabs = [
-  { value: 'youdao', label: '有道词典' },
-  { value: 'iciba', label: '金山词霸' },
-] as const
-const activeDictionary = ref<(typeof dictionaryTabs)[number]['value']>('youdao')
-const dictionaryLabel = computed(() => dictionaryTabs.find(tab => tab.value === activeDictionary.value)!.label)
-const dictionaryUrl = computed(() => {
-  const word = encodeURIComponent(wordLookupState.queryWord)
-  return activeDictionary.value === 'iciba'
-    ? `https://www.iciba.com/word?w=${word}`
-    : `https://dict.youdao.com/result?word=${word}&lang=en`
-})
-
-const isExternalLookup = computed(() => !desktop && !wordLookupState.loading && wordLookupState.notFound)
 const style = computed(() => ({
-  left: isExternalLookup.value ? '50%' : `${wordLookupState.x}px`,
-  top: isExternalLookup.value ? '50%' : `${wordLookupState.y}px`,
+  left: `${wordLookupState.x}px`,
+  top: `${wordLookupState.y}px`,
 }))
 
 const collectTarget = computed(() => {
@@ -60,33 +43,8 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-function onDictionaryTabKeydown(e: KeyboardEvent) {
-  const index = dictionaryTabs.findIndex(tab => tab.value === activeDictionary.value)
-  let nextIndex: number
-  switch (e.key) {
-    case 'ArrowRight':
-      nextIndex = (index + 1) % dictionaryTabs.length
-      break
-    case 'ArrowLeft':
-      nextIndex = (index - 1 + dictionaryTabs.length) % dictionaryTabs.length
-      break
-    case 'Home':
-      nextIndex = 0
-      break
-    case 'End':
-      nextIndex = dictionaryTabs.length - 1
-      break
-    default:
-      return
-  }
-  e.preventDefault()
-  activeDictionary.value = dictionaryTabs[nextIndex].value
-  const tabList = (e.currentTarget as HTMLElement).parentElement
-  nextTick(() => tabList?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]?.focus())
-}
-
 function updatePopoverPosition() {
-  if (!wordLookupState.visible || !popover.value || isExternalLookup.value) return
+  if (!wordLookupState.visible || !popover.value) return
   const el = popover.value
   const rect = el.getBoundingClientRect()
   const padding = 8
@@ -113,13 +71,6 @@ onUnmounted(() => {
 })
 
 watch(
-  () => [wordLookupState.visible, wordLookupState.loading, wordLookupState.queryWord],
-  () => {
-    activeDictionary.value = 'youdao'
-  }
-)
-
-watch(
   () => [
     wordLookupState.visible,
     wordLookupState.x,
@@ -141,7 +92,6 @@ watch(
         v-if="wordLookupState.visible"
         ref="popover"
         class="word-lookup-popover"
-        :class="{ 'word-lookup-popover--external': isExternalLookup }"
         :style="style"
         @click.stop
       >
@@ -160,43 +110,7 @@ watch(
           </div>
           <div class="mt-1 mb-3 flex items-center gap-3 flex-wrap text-sm">
             <span class="color-gray">暂未收录</span>
-            <div v-if="!desktop" role="tablist" aria-label="查词词典" class="dictionary-tabs ml-auto">
-              <button
-                v-for="tab in dictionaryTabs"
-                :id="`word-lookup-tab-${tab.value}`"
-                :key="tab.value"
-                type="button"
-                role="tab"
-                :aria-selected="activeDictionary === tab.value"
-                aria-controls="word-lookup-dictionary-panel"
-                :tabindex="activeDictionary === tab.value ? 0 : -1"
-                class="dictionary-tab"
-                @click="activeDictionary = tab.value"
-                @keydown="onDictionaryTabKeydown"
-              >
-                {{ tab.label }}
-              </button>
-            </div>
-            <a v-if="!desktop" :href="dictionaryUrl" target="_blank" rel="noopener noreferrer" class="text-link"
-              >在新窗口打开</a
-            >
-          </div>
-          <div
-            v-if="!desktop"
-            id="word-lookup-dictionary-panel"
-            role="tabpanel"
-            :aria-labelledby="`word-lookup-tab-${activeDictionary}`"
-          >
-            <iframe
-              :key="dictionaryUrl"
-              :src="dictionaryUrl"
-              :title="`${dictionaryLabel}：${wordLookupState.queryWord}`"
-              class="dictionary-frame"
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
-              referrerpolicy="no-referrer"
-            />
-          </div>
-          <div v-if="desktop" class="mb-1 text-sm color-gray">
+          <div class="mb-1 text-sm color-gray">
             桌面版为离线版本，内置词表未收录该词，且不支持联网查询。
           </div>
         </template>
@@ -243,48 +157,6 @@ watch(
   padding: 0.75rem 1rem;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
   pointer-events: auto;
-}
-
-.word-lookup-popover--external {
-  transform: translate(-50%, -50%);
-  width: min(64rem, calc(100vw - 16px));
-  max-width: min(64rem, calc(100vw - 16px));
-}
-
-.dictionary-tabs {
-  display: flex;
-  gap: 0.25rem;
-  padding: 0.25rem;
-  border: 1px solid var(--color-item-border);
-  border-radius: 0.5rem;
-}
-
-.dictionary-tab {
-  padding: 0.25rem 0.75rem;
-  border: 0;
-  border-radius: 0.25rem;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-
-  &[aria-selected='true'] {
-    background: var(--color-item-border);
-    color: var(--color-main-text);
-  }
-
-  &:focus-visible {
-    outline: 2px solid currentColor;
-    outline-offset: 2px;
-  }
-}
-
-.dictionary-frame {
-  display: block;
-  width: 100%;
-  height: min(32rem, calc(100dvh - 10rem));
-  border: 0;
-  border-radius: 0.25rem;
-  background: #fff;
 }
 
 .close-btn {

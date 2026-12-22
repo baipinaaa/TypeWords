@@ -6,7 +6,6 @@ import SoundMasterControl from './SoundMasterControl.vue'
 import { useSettingStore } from '@/core/stores/setting.ts'
 import { ENV, SoundFileOptions } from '@/core/config/env.ts'
 import { getBrowserKey, getAudioFileUrl, usePlayAudio } from '@/core/hooks/sound.ts'
-import { isDesktop } from '@/core/utils/desktop.ts'
 import { desktopTtsEngineModel } from '@/core/hooks/desktop-tts.ts'
 import {
   useSoundMasterSettings,
@@ -15,7 +14,6 @@ import {
 } from '@/core/composables/useSoundMasterSettings.ts'
 
 const settingStore = useSettingStore()
-const desktop = isDesktop()
 // 桌面版离线发音引擎：piper 神经语音 / espeak-ng
 const desktopTtsEngine = desktopTtsEngineModel
 const {
@@ -114,13 +112,7 @@ function previewTtsVoice(voiceName: string) {
     <SettingItem :title="$t('word_auto_pronunciation')">
       <Switch v-model="settingStore.wordSound" />
     </SettingItem>
-    <SettingItem v-if="!desktop" :title="$t('pronunciation_accent')" :desc="$t('pronunciation_accent_desc')">
-      <Select v-model="settingStore.soundType" :placeholder="$t('please_select')" class="w-50!">
-        <Option :label="$t('us_accent')" value="us" />
-        <Option :label="$t('uk_accent')" value="uk" />
-      </Select>
-    </SettingItem>
-    <SettingItem v-else title="桌面发音引擎" desc="piper 为神经语音，音质接近真人（模型约 110MB）；espeak-ng 为机械音，体积小、响应快。选中的引擎失败时会自动回退到另一个。">
+    <SettingItem title="桌面发音引擎" desc="piper 为神经语音，音质接近真人（模型约 110MB）；espeak-ng 为机械音，体积小、响应快。选中的引擎失败时会自动回退到另一个。">
       <Select v-model="desktopTtsEngine" :placeholder="$t('please_select')" class="w-50!">
         <Option label="piper（en_GB-cori-high）" value="piper" />
         <Option label="espeak-ng（en-gb）" value="espeak" />

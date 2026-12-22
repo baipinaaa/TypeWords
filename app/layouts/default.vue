@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { BaseIcon, ToastComponent } from '@/base'
 import Logo from '@/components/Logo.vue'
-import IeDialog from '@/components/dialog/IeDialog.vue'
 import useTheme from '@/core/hooks/theme.ts'
 import { useRuntimeStore } from '@/core/stores/runtime.ts'
 import { useSettingStore } from '@/core/stores/setting.ts'
@@ -12,13 +11,8 @@ import 'vue-virtual-scroller/dist/vue-virtual-scroller.css'
 import { useInit } from '@/core/composables/useInit.ts'
 import { useI18n } from 'vue-i18n'
 import { Supabase } from '@/core/utils/supabase.ts'
-import MiniProgram from '@/components/MiniProgram.vue'
 import WordCollectPopover from '@/components/word/WordCollectPopover.vue'
 import DesktopDataImportWizard from '@/components/desktop/DesktopDataImportWizard.vue'
-import { isDesktop } from '@/core/utils/desktop.ts'
-
-// 桌面端隐藏小程序推广与 IE 提示
-const desktop = isDesktop()
 
 const router = useRouter()
 const { toggleTheme, getTheme, setTheme } = useTheme()
@@ -52,7 +46,7 @@ const { locales, setLocale } = useI18n()
 const route = useRoute()
 
 const showIcon = $computed(() => {
-  return ['/words', '/articles', '/setting', '/help', '/doc', '/feedback'].includes(route.path)
+  return ['/words', '/articles', '/setting', '/help'].includes(route.path)
 })
 
 onMounted(() => {
@@ -95,14 +89,6 @@ function onMouseLeave() {
         <NuxtLink id="article" to="/articles" class="row">
           <IconFluentBookLetter20Regular />
           <span>{{ $t('articles') }}</span>
-        </NuxtLink>
-        <NuxtLink v-if="!desktop" to="/feedback" class="row">
-          <IconFluentCommentEdit20Regular />
-          <span>{{ $t('feedback') }}</span>
-        </NuxtLink>
-        <NuxtLink v-if="!desktop" to="/doc" class="row">
-          <IconFluentDocument20Regular />
-          <span>{{ $t('document') }}</span>
         </NuxtLink>
         <NuxtLink to="/help" class="row">
           <IconFluentQuestionCircle20Regular />
@@ -149,15 +135,13 @@ function onMouseLeave() {
       </div>
     </div>
 
-    <IeDialog v-if="!desktop" />
-
     <!-- 桌面端：首启/手动数据导入向导（自带首启判定，见组件内 detectFirstRun） -->
-    <DesktopDataImportWizard v-if="desktop" />
+    <DesktopDataImportWizard />
 
     <div class="flex-1 z-1 relative main-content overflow-x-hidden">
       <div
         class="mt-3 center relative z-9999 pointer-events-none"
-        @click="router.push('/setting?index=6 ')"
+        @click="router.push('/setting')"
         v-if="runtimeStore.isError"
       >
         <ToastComponent
@@ -172,7 +156,6 @@ function onMouseLeave() {
       <router-view></router-view>
 
       <div class="absolute right-4 top-4 flex z-1 gap-2" v-if="showIcon">
-        <MiniProgram v-if="!desktop && settingStore.load && !settingStore.first" />
 
         <div class="relative group">
           <BaseIcon>

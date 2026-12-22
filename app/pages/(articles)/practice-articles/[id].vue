@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { BaseIcon, Toast, Tooltip } from '@/base'
-import ConflictNotice from '@/components/dialog/ConflictNotice.vue'
 import ArticleList from '@/components/list/ArticleList.vue'
 import Panel from '@/components/Panel.vue'
 import PracticeLayout from '@/components/PracticeLayout.vue'
@@ -49,7 +48,6 @@ let articleData = $ref({
 })
 let showEditArticle = $ref(false)
 let typingArticleRef = $ref<any>()
-let showConflictNotice = $ref(false)
 let loading = $ref<boolean>(false)
 let allWrongWords = new Set()
 let editArticle = $ref<Article>(getDefaultArticle())
@@ -191,11 +189,6 @@ onMounted(() => {
     getCurrentPractice()
   } else {
     loading = true
-  }
-  if (route.query.guide) {
-    showConflictNotice = false
-  } else {
-    showConflictNotice = true
   }
 })
 
@@ -575,7 +568,6 @@ provide('currentPractice', currentPractice)
 
   <EditSingleArticleModal v-model="showEditArticle" :article="editArticle" @save="saveArticle" />
 
-  <ConflictNotice v-if="showConflictNotice" />
 </template>
 
 <style scoped lang="scss">
