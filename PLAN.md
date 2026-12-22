@@ -475,3 +475,21 @@ step 15（dist 产物）、27（appDirectoriesOverride）、29（Shepherd 桌面
 - `F:/ceshi/TypeWords/app-data/EBWebView/Default/History`（WebView2 SQLite）`visits`：15:10:24 `http://tauri.localhost/practice-words/1` → 15:10:31 `https://typewords.cc/`（`transition=0x30000000` LINK，`from_visit` 指向 tauri 页面），随后 15:10:33–15:37:12 连续访问官网 `/dict-list`、`/dict?from=list`、`/practice-words/132` 等；15:39:27 重新打开 `tauri.localhost/`。
 - 同一 WebView2 用户的 origin `https://typewords.cc` 在 app-data 下建了 IndexedDB（`https_typewords.cc_0.indexeddb.leveldb`），内含网页版 bookList 的「高考 3500 词」（id 132，GaoKao_3500.json，3875 词）；桌面 origin `http_tauri.localhost_0` 的 bookList 仍是 本地 4 项（收藏/错词/已掌握/CET-4）。
 - 本地 `public/list/word.json` 只有 2 本（CET-4、高考），所以「多了很多本」= 误入的官网网页版列表，「又没有了」= 重开 app 回到本地列表。数据没有丢。
+
+### 偏差 10：全量外链审计 + 桌面离线守卫加固（v1.0.9）
+
+用户要求：「现在你对项目进行全量检查 @TypeWords/ ，看看是否还有外链连接」。
+
+| 审计点 | 桌面端现状 | 落点 |
+| --- | --- | --- |
+| 单词/例句发音（有道 `dictvoice`、百度 `gettts`） | `usePlayWordAudio` 在拼 URL 前 `isDesktop()` 提前 return → 走本地 TTS 链；`useTTsPlayAudio` 优先 espeak/piper；`baidu.ts`/`translator.ts` 无任何组件引用（死代码） | `app/core/hooks/sound.ts`、`app/core/composables/useWordPracticeAudio.ts`、`app/libs/translate/` |
+| 统计与三方脚本 | `t.js`（内引 `libs.typewords.cc/51.js`、`hm.baidu.com`、`libs.typewords.cc/s.js`→`um.typewords.cc`）仅在 `02.init.client.ts` 且 `!isDesktop()` 时注入；`installUmamiStub()` 把 `window.umami` 变 no-op；Service Worker 桌面端跳过 | `app/plugins/02.init.client.ts`、`app/core/utils/desktop.ts` |
+| 查词 API `http://localhost/`（axios） | `resolveWordLookup()` 桌面端直接返回空，不发请求；`core/utils/http.ts` 仅 `apis/words.ts` 使用 | `app/core/utils/wordLookup.ts` |
+| Supabase 云同步 | 设置页入口 `v-if="!desktop"` 已隐藏；`getSyncClient()` 仅 `Supabase.check()` 为真才建连。**加固**：`Supabase.check()` 桌面端恒为 false，`Supabase.getInstance()` 桌面端直接返回空实现 `createNoopClient()`，即使 localStorage 残留 `supabase_config` 也不建客户端、不发任何请求 | `app/core/utils/supabase.ts` |
+| 外链点击 | `window.open` 已拦截；原先 `a[href]` 点击对 ctrl/meta/shift/alt 修饰键放行，且未覆盖中键（auxclick）与右键菜单。**加固**：click 去掉修饰键例外，新增 auxclick（中键）、contextmenu（仅外链锚点）熔断，统一 `openExternal` → toast「桌面版为离线版本，已禁用联网功能」 | `app/plugins/05.desktop.client.ts` |
+| `location.href` | 仅 Logo（已改站内 `router.push`）与 setting `/words`（站内相对路径） | `app/components/Logo.vue`、`app/pages/setting.vue` |
+| CSP（`tauri.conf.json`） | `connect-src 'self' ipc: http://ipc.localhost blob: data:`、`media-src/img-src/img-src 'self' data: blob:`、`font-src 'self' data:`、`frame-src 'none'`、`form-action 'none'` | `src-tauri/tauri.conf.json` |
+| Rust 依赖 | `Cargo.toml` 无 HTTP 客户端（仅 tauri/tray-icon、global-shortcut、serde）；invoke 命令只有本地进程的 `espeak_speak`/`piper_speak`；capabilities 只有 `core:default` | `src-tauri/Cargo.toml`、`src-tauri/capabilities/default.json` |
+| public 数据 | `public/list/*.json`、`public/dicts/**`、`public/imgs`、`public/sound` 无外链；`public/libs/{t.js,51.js,lafivedone.js,s.js}` 为网页版统计脚本，dist 原样拷贝但桌面端永不加载（保留以兼容网页版构建） | `public/` |
+
+备注：安装器 `webviewInstallMode: downloadBootstrapper` 仅在目标机缺 WebView2 时由安装器联网下载微软运行时，不属于应用运行期请求。

@@ -29,23 +29,45 @@ export default defineNuxtPlugin(() => {
     return originalOpen.call(window, url as any, target, features)
   } as typeof window.open
 
-  // 4) document 捕获阶段 click 委托：拦下 a 标签的外链，避免 WebView 内白屏或未处理的导航
+  // 4) 外链拦截：所有外链点击（左键含修饰键 / 中键 / 右键菜单）都熔断为本地 toast，
+  //    避免 WebView2 默认的「新窗口/在外部打开链接」行为
+  const findExternalAnchor = (target: EventTarget | null): HTMLAnchorElement | null => {
+    const anchor = (target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
+    if (!anchor) return null
+    const href = anchor.getAttribute('href') || ''
+    return isExternalUrl(href) ? anchor : null
+  }
+
+  // 左键（含 ctrl/shift/meta/alt 修饰键组合）
   document.addEventListener(
     'click',
     e => {
-      // 只处理未被打断的左键单击，带修饰键时放行默认行为（新标签页/新窗口）
-      if (e.defaultPrevented || e.button !== 0) return
-      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
-
-      const target = e.target as Element | null
-      const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null
+      if (e.defaultPrevented) return
+      const anchor = findExternalAnchor(e.target)
       if (!anchor) return
-
-      const href = anchor.getAttribute('href') || ''
-      if (!isExternalUrl(href)) return
-
       e.preventDefault()
-      void openExternal(anchor.href || href)
+      void openExternal(anchor.href || anchor.getAttribute('href') || '')
+    },
+    true
+  )
+
+  // 中键（click 不会触发，浏览器/WebView2 发 auxclick）
+  document.addEventListener(
+    'auxclick',
+    e => {
+      const anchor = findExternalAnchor(e.target)
+      if (!anchor) return
+      e.preventDefault()
+      if (e.button === 1) void openExternal(anchor.href || anchor.getAttribute('href') || '')
+    },
+    true
+  )
+
+  // 右键：外链锚点上屏蔽 WebView2 菜单（避免「在新窗口打开」类入口）
+  document.addEventListener(
+    'contextmenu',
+    e => {
+      if (findExternalAnchor(e.target)) e.preventDefault()
     },
     true
   )
