@@ -244,14 +244,16 @@ jobs:
           Push-Location out
           # LZMA2 极限压缩：192MB 字典 + bt4 + fb=273；
           # -mmt=1 让 solid 块保持完整，压缩率最高（代价是耗时，约 3-6 分钟）
-          & $sevenZip a -t7z -m0=lzma2 -md=192m -mfb=273 -mmf=bt4 -mx=9 -mmt=1 -y $archive 'TypeWords'
+          # -mtm=off -mtr=off：不把文件修改时间和属性写进 7z 头，保证同一输入在
+          # 不同次 CI 检出（文件 mtime 不同）下得到完全相同的压缩包 sha256
+          & $sevenZip a -t7z -m0=lzma2 -md=192m -mfb=273 -mmf=bt4 -mx=9 -mmt=1 -mtm=off -mtr=off -y $archive 'TypeWords'
           $code = $LASTEXITCODE
           Pop-Location
           if ($code -ne 0 -or -not (Test-Path $archive)) {
             Write-Host "LZMA2 极限参数失败（退出码 $code），回退到 -mx=9 默认参数"
             if (Test-Path $archive) { Remove-Item $archive -Force }
             Push-Location out
-            & $sevenZip a -t7z -mx=9 -mmt=1 -y $archive 'TypeWords'
+            & $sevenZip a -t7z -mx=9 -mmt=1 -mtm=off -mtr=off -y $archive 'TypeWords'
             $code = $LASTEXITCODE
             Pop-Location
           }
@@ -286,14 +288,15 @@ jobs:
           $archive = Join-Path $PWD ("out/TypeWords-{0}-windows-x64-dicts.7z" -f $env:RELEASE_TAG)
           if (Test-Path $archive) { Remove-Item $archive -Force }
           Push-Location $stage
-          & $sevenZip a -t7z -m0=lzma2 -md=192m -mfb=273 -mmf=bt4 -mx=9 -mmt=1 -y $archive 'resources'
+          # 同一输入可复现：不存文件时间与属性（CI 每次检出的 mtime 都不同）
+          & $sevenZip a -t7z -m0=lzma2 -md=192m -mfb=273 -mmf=bt4 -mx=9 -mmt=1 -mtm=off -mtr=off -y $archive 'resources'
           $code = $LASTEXITCODE
           Pop-Location
           if ($code -ne 0 -or -not (Test-Path $archive)) {
             Write-Host "LZMA2 极限参数失败（退出码 $code），回退到 -mx=9 默认参数"
             if (Test-Path $archive) { Remove-Item $archive -Force }
             Push-Location $stage
-            & $sevenZip a -t7z -mx=9 -mmt=1 -y $archive 'resources'
+            & $sevenZip a -t7z -mx=9 -mmt=1 -mtm=off -mtr=off -y $archive 'resources'
             $code = $LASTEXITCODE
             Pop-Location
           }
