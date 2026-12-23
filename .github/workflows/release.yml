@@ -317,14 +317,14 @@ jobs:
           body: |
             ## TypeWords 桌面版（Windows）
 
-            纯离线构建：启动后不发任何外部网络请求（严格 CSP + 运行时网络守卫）。
+            词典数据与离线语音完全内置；单词发音在联网时使用在线词典音频（`api.dictionaryapi.dev`，失败回退有道，再失败回退 Kokoro 离线 TTS），句子/文章朗读使用内置 Kokoro 离线 TTS。
 
             ### 下载（两个包都需要）
             - `TypeWords-${{ env.RELEASE_TAG }}-windows-x64-portable.7z` —— 程序主体（`TypeWords.exe` + Kokoro 离线语音资源）
             - `TypeWords-${{ env.RELEASE_TAG }}-windows-x64-dicts.7z` —— 词典与文章数据（194 本单词词典 + 4 本文章书，解压后约 418MB）
 
             ### 使用
-            1. 用 7-Zip 把**程序主体**解压到**纯英文路径**（例如 `D:\TypeWords`）。离线语音的 espeak-ng 数据依赖单字节文件接口，路径含中文会导致发音失败。
+            1. 用 7-Zip 把**程序主体**解压到**纯英文路径**（例如 `D:\TypeWords`）。Kokoro 语音（sherpa-onnx 内 espeak-ng）依赖单字节文件接口，路径含中文会导致发音失败。
             2. 把 **dicts 数据包**也解压到同一目录（与 `resources/` 合并，合并后出现 `resources/dicts/en/...`）。
             3. 运行 `TypeWords.exe`（无需安装，数据保存在同目录的 `app-data/`）。
             4. 需要 Microsoft Edge WebView2 运行时（Windows 11 自带；Windows 10 一般已随 Edge 安装）。
@@ -332,7 +332,7 @@ jobs:
             ### 说明
             - 程序主体包内包含：`TypeWords.exe` + `resources/kokoro`（sherpa-onnx 运行时 + Kokoro-82M 模型，英式英语 8 个音色，可在设置里切换）
             - 词典/文章数据独立打包，方便只更新词库或程序；缺少数据包时首页词典加载会提示错误
-            - 发音完全离线（内置引擎仅保留 Kokoro-82M，其余引擎/模型已移除）
+            - 离线 TTS 仅保留 Kokoro-82M 一个模型（英式英语 8 个音色，其余引擎/模型已移除）；单词朗读优先在线词典音频（freeDictionaryAPI → 有道 → Kokoro 兜底）
             - 从网页版迁移数据：首次启动会弹出导入向导，选择网页版导出的 `TypeWords-User-Data-*.zip`
             - 托盘图标 + `Ctrl + Alt + W` 显示/隐藏主窗口，关闭窗口只是隐藏到托盘
             - 常见问题与目录结构见包内 `README.desktop.md`
@@ -347,7 +347,7 @@ jobs:
             '### TypeWords 桌面版构建',
             '',
             '- 前端产物: dist/ (SPA，已用 scripts/prune-dist-dicts.mjs 移除 dicts，避免打入 exe)',
-            '- 离线语音: Kokoro-82M（英式英语 8 个音色，sherpa-onnx 运行时）',
+            '- 离线语音: Kokoro-82M（英式英语 8 个音色，sherpa-onnx 运行时）；单词发音: 在线词典音频（freeDictionaryAPI → 有道 → Kokoro 兜底）',
             '- 发布产物: TypeWords-<tag>-windows-x64-portable.7z（程序主体） + TypeWords-<tag>-windows-x64-dicts.7z（词库/文章数据包）',
             '- 包内内容: TypeWords.exe + resources/kokoro（数据包: resources/dicts）',
             '- 不再发布 NSIS 安装包',
