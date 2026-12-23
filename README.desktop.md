@@ -15,6 +15,7 @@ TypeWords/
 ├── app/                      # 原有前端（少量桌面适配）
 │   ├── core/utils/desktop.ts          # isDesktop() / openExternal() / umami stub
 │   ├── core/hooks/kokoro.ts           # 离线神经语音 Kokoro-82M（WAV blob 缓存/播放，命令 kokoro_speak）
+│   ├── core/hooks/dictionary-api.ts   # 单词在线发音：freeDictionaryAPI → 有道 dictvoice 兜底
 │   ├── core/hooks/desktop-tts.ts      # 桌面发音音色选择（Kokoro 英式 8 音色，存 localStorage）
 │   ├── core/hooks/desktop-data.ts     # 备份文件校验 + 本地落库（无 Supabase）
 │   ├── components/desktop/DesktopDataImportWizard.vue  # 首启数据导入向导
@@ -128,8 +129,8 @@ zip 里若带 `mp3/` 目录（自定义文章音频），会一并导入。
 | 外链入口（侧边栏「反馈」「文档」、右键菜单「语法分析」「有道翻译」、社交渠道图标、浏览器插件排查、Supabase 文档链接） | 显示 | **代码层面已删除**，无渲染入口 |
 | 第三方词典 iframe（有道/金山） | 内嵌 iframe 查词 | **不渲染**，未收录时提示离线不可查 |
 | 远程字体（fonts.gstatic.com） | 加载 Garamond | 改为 `local()` 回退系统衬线字体，零请求 |
-| 单词发音 | 有道 `dictvoice` 在线音频（美音/英音可选） | **内置 Kokoro-82M（英式英语 8 个音色）神经语音离线合成**，零联网 |
-| 桌面发音音色 | 无（网页版只有美音/英音） | **设置里可选 8 个 Kokoro 英式音色**（默认 bf_emma，选择存 localStorage）；网页版的美音/英音选择器在桌面端隐藏 |
+| 单词发音 | 有道 `dictvoice` 在线音频（美音/英音可选） | **在线词典音频**：先查 freeDictionaryAPI（`api.dictionaryapi.dev`）取词条音频，其音频地址目前 404，失败即改播有道 `dictvoice`（与原版同款音源）；在线音源都失败时回退 Kokoro 离线合成 |
+| 桌面发音音色 | 无（网页版只有美音/英音） | **设置里可选 8 个 Kokoro 英式音色**（默认 bf_emma，选择存 localStorage）；该音色用于 Kokoro 合成（例句/文章朗读与单词断网兜底）；网页版的美音/英音选择器在桌面端隐藏 |
 | 新手教程（Shepherd 引导 + 收藏引导弹窗） | 首次练习自动弹出 | **桌面端不加载**（`PracticeOnboardingHost` 不渲染） |
 | 小程序推广 / IE 提示 | 显示 | 隐藏 |
 | 百度网络翻译 | 按钮存在（但 appid/key 从未配置，实为不可用） | 按钮与引擎下拉**已摘除**，保留「拆分句子」与手动翻译 |
@@ -137,12 +138,14 @@ zip 里若带 `mp3/` 目录（自定义文章音频），会一并导入。
 | 关闭窗口 | — | 隐藏到托盘；托盘菜单「退出」才真正退出 |
 | 全局快捷键 | — | `Ctrl + Alt + W` 显示/隐藏主窗口 |
 
-发音：单词发音与例句朗读**全部在本地合成**，发音链：
-1. **Kokoro-82M**（`kokoro-multi-lang-v1_0` 英式英语音色，sherpa-onnx 运行时）—— `src-tauri/resources/kokoro`
-2. WebView2 系统 `speechSynthesis`（仅在 Kokoro 资源缺失/合成失败时兜底，英式 en-GB）
+发音分工：**例句/文章（句子文本）朗读**与**单词断网兜底**走本地 Kokoro 合成；**单词发音**优先播在线词典音频（freeDictionaryAPI → 有道 dictvoice）：
+1. `dictionary-api.ts` 请求 `https://api.dictionaryapi.dev/api/v2/entries/en/<word>`，取 `phonetics[].audio`（英式优先）播放。
+   实测该媒体地址（`api.dictionaryapi.dev/media/pronunciations/...`）目前一律 404，本会话内确认后直接改走有道。
+2. 有道 `https://dict.youdao.com/dictvoice?audio=<word>&type=1|2`（与原版网页版一致）。
+3. 在线音源都不可用（例如断网）时回退到 **Kokoro-82M**（`kokoro-multi-lang-v1_0` 英式英语音色，sherpa-onnx 运行时）—— `src-tauri/resources/kokoro`
+4. 最后兜底为 WebView2 系统 `speechSynthesis`（英式 en-GB）
 
-语速跟随设置里的「速度」滑块（映射到 sherpa-onnx 的 `--speed`，基准 165 wpm），
-完全离线、不依赖系统语音包。
+语速跟随设置里的「速度」滑块（Kokoro 映射到 sherpa-onnx 的 `--speed`，基准 165 wpm；在线音频用 `playbackRate` 变速）。
 
 ### 离线发音链路
 
@@ -167,15 +170,16 @@ app/core/hooks/sound.ts  useTTsPlayAudio()
 ### 零联网保证（三道闸）
 
 1. **CSP**（`src-tauri/tauri.conf.json` → `app.security.csp`）：`default-src 'self'` + `frame-src 'none'`，
-   任何远程脚本/样式/图片/媒体/字体/连接都会被 WebView2 直接拒绝。
+   只放行单词发音所需的 `connect-src https://api.dictionaryapi.dev` 与 `media-src https://api.dictionaryapi.dev https://dict.youdao.com`，
+   其余远程脚本/样式/图片/媒体/字体/连接一律被 WebView2 直接拒绝。
 2. **运行时守卫**（`app/plugins/05.desktop.client.ts` 的 `installOfflineGuard`）：劫持
-   `fetch` / `XMLHttpRequest` / `WebSocket` / `EventSource`，外部地址一律阻断并 `console.warn`
+   `fetch` / `XMLHttpRequest` / `WebSocket` / `EventSource`，除 `api.dictionaryapi.dev` 外的外部地址一律阻断并 `console.warn`
    （便于定位漏网的调用点）。
 3. **代码层短路**：不注入 `t.js`（51.LA）、不注册 Service Worker、查词接口直接返回空、
-   发音走本地 Kokoro-82M、外链只提示。
+   例句/文章朗读走本地 Kokoro-82M、外链只提示。
 
 验证方式：打开 DevTools（`Ctrl+Shift+I` 在打包版被禁用时，可用系统代理或抓包工具）确认
-除 `http://tauri.localhost` 之外没有任何出站请求。
+除 `http://tauri.localhost` 与单词发音的 `api.dictionaryapi.dev` / `dict.youdao.com` 外没有任何出站请求。
 
 ## 7. 手工验收清单
 

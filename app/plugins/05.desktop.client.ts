@@ -92,6 +92,8 @@ function isLocalRequest(rawUrl: string): boolean {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return true
     // Tauri 的 IPC 端点（Windows 上可能走 fetch/XHR 到 ipc.localhost）与词典自定义协议（dict.localhost），必须放行
     if (url.hostname === 'ipc.localhost' || url.hostname === 'tauri.localhost' || url.hostname === 'dict.localhost') return true
+    // 单词发音：freeDictionaryAPI 的词条查询（仅此域名放行，其余外网请求仍全部阻断）
+    if (url.hostname === 'api.dictionaryapi.dev') return true
     return url.origin === location.origin
   } catch {
     return true

@@ -6,6 +6,7 @@ import { ENV, PronunciationApi, SoundFileOptions } from '../config/env'
 import { Toast } from '@/base'
 import { isDesktop } from '../utils/desktop'
 import { cancelKokoroAudio, isKokoroAvailable, logTtsDebug, playKokoro } from './kokoro'
+import { cancelOnlineWordAudio, playOnlineWordAudio } from './dictionary-api'
 import { getDesktopTtsVoice } from './desktop-tts'
 
 /**
@@ -167,6 +168,7 @@ export function cancelWordPracticeAudio() {
   wordPlaybackGeneration++
   ttsPlaybackGeneration++
   cancelKokoroAudio()
+  cancelOnlineWordAudio()
   if (typeof speechSynthesis !== 'undefined') {
     speechSynthesis.pause()
     speechSynthesis.cancel()
@@ -218,6 +220,50 @@ async function playDesktopTtsChainStandalone(text: string, options: TTsPlayOptio
   }
 }
 
+function isSingleWordText(text: string): boolean {
+  const value = (text || '').trim()
+  if (!value || value.length > 40) return false
+  return !/\s/.test(value)
+}
+
+/**
+ * 桌面端单词发音：先播在线词典音频（freeDictionaryAPI → 有道 dictvoice 兜底），
+ * 全部不可用时再回退到 Kokoro 离线合成（playDesktopTtsChainStandalone）。
+ */
+async function playDesktopWordAudioStandalone(
+  word: string,
+  options: {
+    accent: 'uk' | 'us'
+    rate?: number
+    volume?: number
+    onEnd?: () => void
+    onPlay?: () => void
+    isCurrent: () => boolean
+  }
+) {
+  try {
+    const played = await playOnlineWordAudio(word, {
+      accent: options.accent,
+      rate: options.rate,
+      volume: options.volume,
+      onEnd: options.onEnd,
+      onPlay: options.onPlay,
+      isCancelled: () => !options.isCurrent(),
+    })
+    if (played || !options.isCurrent()) return
+    logTtsDebug('chain.word.kokoro', word.slice(0, 24))
+    options.onPlay?.()
+    await playDesktopTtsChainStandalone(word, {
+      rate: options.rate,
+      volume: options.volume,
+      onEnd: options.onEnd,
+    })
+  } catch (error) {
+    console.warn('[desktop-tts] 单词发音链异常', error)
+    logTtsDebug('chain.word.error', String(error))
+  }
+}
+
 export function usePlayWordAudio() {
   const settingStore = useSettingStore()
 
@@ -256,12 +302,24 @@ export function usePlayWordAudio() {
       onEnd?.()
     }
 
-    // 桌面版（离线）：不请求有道发音，改用内置引擎合成
+    // 桌面版：单词走在线词典音频（freeDictionaryAPI → 有道），失败回退 Kokoro；
+    // 句子/文章文本直接走 Kokoro 离线合成
     if (isDesktop()) {
       const volume = settingStore.wordSoundVolume / 100
       logTtsDebug('playAudio.desktop', `${word} rate=${playbackRate} vol=${volume}`)
-      void playDesktopTtsChainStandalone(word, { rate: playbackRate, volume, onEnd: onended })
-      onPlay?.()
+      if (isSingleWordText(word)) {
+        void playDesktopWordAudioStandalone(word, {
+          accent: settingStore.soundType === 'uk' ? 'uk' : 'us',
+          rate: playbackRate,
+          volume,
+          onEnd: onended,
+          onPlay,
+          isCurrent: () => generation === wordPlaybackGeneration,
+        })
+      } else {
+        void playDesktopTtsChainStandalone(word, { rate: playbackRate, volume, onEnd: onended })
+        onPlay?.()
+      }
       return
     }
     logTtsDebug('playAudio.web', `${word} rate=${playbackRate}`)

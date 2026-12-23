@@ -518,3 +518,19 @@ step 15（dist 产物）、27（appDirectoriesOverride）、29（Shepherd 桌面
 | 前端 | 删除 `espeak.ts`/`piper.ts`，新增 `kokoro.ts`（playKokoro/getKokoroWavUrl/cancelKokoroAudio/isKokoroAvailable/kokoroBroken）；`desktop-tts.ts` 改为 Kokoro 英式 8 音色选择（sid 20–27，默认 21 bf_emma，localStorage `typewords:kokoro-voice`）；`sound.ts` 链改为 Kokoro → 系统 speechSynthesis；`SoundSetting.vue` 「桌面发音引擎」改为「桌面发音音色」8 音色下拉 | 前端 4 文件 |
 | CI | `release.yml` 新增「Fetch Kokoro-82M runtime and English model」：下载 sherpa-onnx v2.0.4 win-x64 shared MD Release（27MB）与 kokoro-multi-lang-v1_0.tar.bz2，只保留 model.onnx/voices.bin/tokens.txt/lexicon-gb-en.txt/espeak-ng-data，并用与 Rust 相同参数做一次冒烟合成；便携收集与 Release 文案同步更新；`ci.yml` stub 改为 `resources/kokoro` | `.github/workflows/{release,ci}.yml` |
 | 文档 | README 目录结构/产物/行为差异/发音链路/验收项全部改为 Kokoro | `README.desktop.md` |
+
+### 偏差 13：单词发音改为在线词典音频（freeDictionaryAPI 优先，有道兜底，失败回退 Kokoro）
+
+用户要求：「不用了，保留这个模型，不过主要用在文章和句子朗读，单词朗读用这个 https://github.com/meetDeveloper/freeDictionaryAPI」。
+
+实测 `https://api.dictionaryapi.dev/api/v2/entries/en/<word>` 词条接口可用，但其返回的
+`https://api.dictionaryapi.dev/media/pronunciations/en/*.mp3` 音频地址目前全部 404（且 Commons 源站
+upload.wikimedia.org 在当前网络不可达），因此增加有道 `dictvoice`（与原版网页版同款音源）作为兜底，
+在线音源全部失败时回退 Kokoro 离线合成；句子/文章朗读仍走 Kokoro。
+
+| 项 | 改动 | 落点 |
+| --- | --- | --- |
+| 单词在线音频 | 新增 `dictionary-api.ts`：`playOnlineWordAudio(word,{accent,rate,volume,onPlay,onEnd,isCancelled})`、`cancelOnlineWordAudio()`；查 freeDictionaryAPI 取 `phonetics[].audio`（英式优先）→ 播放失败置会话级 `dictionaryMediaBroken` 后改播有道 dictvoice；均失败返回 false | `app/core/hooks/dictionary-api.ts` |
+| 发音链 | `sound.ts` 桌面分支：单词（单 token）走 `playDesktopWordAudioStandalone`（在线 → Kokoro → speechSynthesis），句子/文章文本直接走 `playDesktopTtsChainStandalone`（Kokoro）；`cancelWordPracticeAudio()` 同步 `cancelOnlineWordAudio()` | `app/core/hooks/sound.ts` |
+| CSP/守卫 | `csp`/`devCsp` 的 `connect-src` 加 `https://api.dictionaryapi.dev`，`media-src` 加 `https://api.dictionaryapi.dev https://dict.youdao.com`；`isLocalRequest` 放行 `api.dictionaryapi.dev` | `src-tauri/tauri.conf.json`、`app/plugins/05.desktop.client.ts` |
+| 文档 | 行为差异表、发音链与零联网保证更新 | `README.desktop.md` |
